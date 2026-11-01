@@ -12,13 +12,13 @@ export interface FixturePage {
 
 const MARK = 'PMFIX';
 
-export async function makePdf(path: string, name: string, pages: FixturePage[]): Promise<void> {
+export async function makePdf(path: string, name: string, pages: FixturePage[], marker = true): Promise<void> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   pages.forEach((p, i) => {
     const page = doc.addPage([612, 792]);
     p.lines.forEach((line, k) => page.drawText(line, { x: 60, y: 700 - k * 20, size: 12, font }));
-    page.drawText(`${MARK} ${name}#${i + 1}`, { x: 60, y: 400, size: 8, font });
+    if (marker) page.drawText(`${MARK} ${name}#${i + 1}`, { x: 60, y: 400, size: 8, font });
     if (p.footer) page.drawText(p.footer, { x: 290, y: 30, size: 9, font });
   });
   await writeFile(path, await doc.save());
