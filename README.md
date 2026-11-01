@@ -83,4 +83,6 @@ pnpm eval:agent --split dev --cases 3   # agent test: local `claude` CLI sorts g
 
 The agent test is not part of `pnpm test`. It needs a signed-in `claude` CLI, costs model usage, and scores page placement against a known grid. Cases use made-up people; `--split heldout` uses separate seeds and prints only totals.
 
+Last run (2026-11-01, `claude-opus-5-5`, 2 runs per case): dev 356/356 pages placed right over 20 runs; held-out 338/338 over 20 runs. The free local rules alone (`suggest_labels`) placed 21-23%. These cases have clean text layers, so real scans will be harder.
+
 MIT licence.
