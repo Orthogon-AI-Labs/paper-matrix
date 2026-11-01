@@ -83,18 +83,27 @@ async function score(dir: string, truth: Truth) {
   return { correct, total: Object.keys(truth.pages).length, misses };
 }
 
+/** Write a case and score the rules-only baseline, once per seed even when runs overlap. */
+const prepared = new Map<number, Promise<{ c: Awaited<ReturnType<typeof writeCase>>; caseDir: string; baseline: number }>>();
+function prepare(seed: number) {
+  if (!prepared.has(seed)) prepared.set(seed, (async () => {
+    const caseDir = join(outRoot, `seed-${seed}`);
+    await rm(caseDir, { recursive: true, force: true });
+    const c = await writeCase(caseDir, seed);
+    // Baseline with no agent: the free local rules alone.
+    const base = join(caseDir, 'baseline');
+    await cp(join(caseDir, 'pdfs'), base, { recursive: true });
+    await pm.open(base);
+    await pm.setPeople(base, { people: c.checklist.people });
+    await pm.setDocTypes(base, { starter: c.checklist.starter });
+    await pm.suggestLabels(base);
+    return { c, caseDir, baseline: (await score(base, c.truth)).correct };
+  })());
+  return prepared.get(seed)!;
+}
+
 async function runOne(seed: number, run: number) {
-  const caseDir = join(outRoot, `seed-${seed}`);
-  const c = await writeCase(caseDir, seed);
-  // Baseline with no agent: the free local rules alone.
-  const base = join(caseDir, 'baseline');
-  await rm(base, { recursive: true, force: true });
-  await cp(join(caseDir, 'pdfs'), base, { recursive: true });
-  await pm.open(base);
-  await pm.setPeople(base, { people: c.checklist.people });
-  await pm.setDocTypes(base, { starter: c.checklist.starter });
-  await pm.suggestLabels(base);
-  const baseline = await score(base, c.truth);
+  const { c, caseDir, baseline } = await prepare(seed);
   const dir = join(caseDir, `run-${run}`);
   await rm(dir, { recursive: true, force: true });
   await cp(join(caseDir, 'pdfs'), dir, { recursive: true });
@@ -102,7 +111,7 @@ async function runOne(seed: number, run: number) {
   const r = await claude(dir, prompt(dir, c.checklist));
   const s = await score(dir, c.truth);
   const result = {
-    seed, run, ...s, accuracy: s.correct / s.total, baseline: baseline.correct, seconds: Math.round((Date.now() - started) / 1000),
+    seed, run, ...s, accuracy: s.correct / s.total, baseline, seconds: Math.round((Date.now() - started) / 1000),
     agentOk: r.ok && !r.json?.is_error, turns: r.json?.num_turns, costUsd: r.json?.total_cost_usd,
     models: Object.keys(r.json?.modelUsage ?? {}), summary: r.json?.result, error: r.ok ? undefined : r.stderr.slice(0, 500),
   };
