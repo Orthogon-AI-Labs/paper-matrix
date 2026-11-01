@@ -1,0 +1,5 @@
+# Refuse package versions published less than 7 days ago.
+minimumReleaseAge: 10080
+# pdfjs-dist lists @napi-rs/canvas as optional; it is only needed for rendering.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
