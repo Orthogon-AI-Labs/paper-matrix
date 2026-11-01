@@ -35,6 +35,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc",
-    "test": "tsc && node --import ./test/no-network.ts --test test/*.test.ts"
+    "test": "tsc && node --import ./test/no-network.ts --test test/*.test.ts",
+    "prepack": "tsc -p tsconfig.build.json",
+    "eval:agent": "node eval/run.ts"
   }
 }

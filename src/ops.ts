@@ -417,8 +417,8 @@ async function pageTexts(dir: string, ws: State, only?: Set<string>): Promise<Ma
   return out;
 }
 
-/** Page text, so an agent can read pages and label them. */
-export async function text(dir: string, a: { pages?: string[]; docs?: string[] }) {
+/** Page text, so an agent can read pages and label them. `maxChars` cuts each page's text. */
+export async function text(dir: string, a: { pages?: string[]; docs?: string[]; maxChars?: number }) {
   const ws = await loadOrFail(dir);
   const ids = a.docs?.length ? a.docs.flatMap(id => getDoc(ws, id).pages) : resolvePages(ws, a.pages ?? []);
   const texts = await pageTexts(dir, ws, new Set(ids));
@@ -426,9 +426,13 @@ export async function text(dir: string, a: { pages?: string[]; docs?: string[] }
   return {
     pages: ids.map(id => ({
       page: id, doc: docOfPage(ws, id).id, printedNumber: pages.get(id)!.printedNumber,
-      excluded: pages.get(id)!.excluded, text: texts.get(id) ?? '',
+      excluded: pages.get(id)!.excluded, ...cut(texts.get(id) ?? '', a.maxChars),
     })),
   };
+}
+
+function cut(t: string, max?: number): { text: string; truncated?: true } {
+  return max !== undefined && t.length > max ? { text: t.slice(0, max), truncated: true } : { text: t };
 }
 
 // ---------- reading the grid ----------

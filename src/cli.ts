@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import * as pm from './index.ts';
 import type { DocTypeInput, PersonInput } from './index.ts';
+import { serve } from './mcp.ts';
 
 const HELP = `papermatrix <op> [options] [--dir <folder>] [--json]
 
@@ -26,6 +27,8 @@ Any op also takes --input '<json>' with the op's arguments as a JSON object.
   check                                 exit code 2 when there are issues
   export [--out folder] [--per-person] [--allow-suggested]
   undo
+  mcp [--dir folder] [--root folder ..]   run the MCP server on stdio; tools may only touch the --root folders
+                                        (default: --dir). --dir is the workspace used when a call gives none.
 `;
 
 type Flags = Record<string, string[] | true>;
@@ -120,6 +123,8 @@ function main(argv: string[]) {
       return pm.undo(dir);
     case 'render-page':
       return pm.renderPage();
+    case 'mcp':
+      return serve({ roots: many('root') ?? (one('dir') ? [one('dir')!] : []), defaultDir: one('dir') }).then(() => undefined);
     case undefined:
     case 'help':
       return null;
@@ -132,7 +137,9 @@ const argv = process.argv.slice(2);
 const json = argv.includes('--json');
 try {
   const result = await main(argv.filter(a => a !== '--json'));
-  if (result === null) process.stdout.write(HELP);
+  if (result === undefined) {
+    // mcp: the server wrote its own output
+  } else if (result === null) process.stdout.write(HELP);
   else process.stdout.write(json ? JSON.stringify({ ok: true, result }) + '\n' : JSON.stringify(result, null, 2) + '\n');
   if (result && typeof result === 'object' && 'issues' in result && result.ok === false) process.exitCode = 2;
 } catch (e) {
