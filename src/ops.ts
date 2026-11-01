@@ -496,21 +496,31 @@ export async function list(dir: string, a: { by?: ListBy } = {}) {
   }
 }
 
-/** Required (person, type) cells with no document. Suggested documents count as filled. */
+/**
+ * Required (person, type) cells that are not done. A cell is filled only by a confirmed document.
+ * `needsConfirming`: the cell holds suggested documents only. `missing`: nothing at all.
+ */
 function missing(ws: State) {
-  const filled = new Set(ws.documents
-    .filter(d => d.status === 'confirmed' || d.status === 'suggested')
+  const cells = (status: Doc['status']) => new Set(ws.documents
+    .filter(d => d.status === status)
     .map(d => `${d.owner!.value}\u0000${d.type!.value}`));
+  const confirmed = cells('confirmed'), suggested = cells('suggested');
   return ws.people
-    .map(p => ({
-      person: p.name, role: p.role,
-      missing: ws.docTypes.filter(t => t.requiredFor?.includes(p.role) && !filled.has(`${p.id}\u0000${t.id}`)).map(t => t.name),
-    }))
-    .filter(m => m.missing.length);
+    .map(p => {
+      const open = ws.docTypes.filter(t => t.requiredFor?.includes(p.role) && !confirmed.has(`${p.id}\u0000${t.id}`));
+      const pending = (t: DocType) => suggested.has(`${p.id}\u0000${t.id}`);
+      return {
+        person: p.name, role: p.role,
+        missing: open.filter(t => !pending(t)).map(t => t.name),
+        needsConfirming: open.filter(pending).map(t => t.name),
+      };
+    })
+    .filter(m => m.missing.length || m.needsConfirming.length);
 }
 
 export interface Issue {
-  kind: 'no_people' | 'no_doc_types' | 'unsorted' | 'unconfirmed' | 'missing' | 'source_missing' | 'source_changed';
+  kind: 'no_people' | 'no_doc_types' | 'unsorted' | 'unconfirmed' | 'needs_confirming' | 'missing'
+    | 'source_missing' | 'source_changed';
   message: string;
   doc?: string;
   person?: string;
@@ -548,6 +558,9 @@ export async function check(dir: string) {
     }
   }
   for (const m of missing(ws)) {
+    for (const t of m.needsConfirming) {
+      issues.push({ kind: 'needs_confirming', person: m.person, type: t, message: `${m.person} (${m.role}) has a ${t} that is only suggested; confirm it.` });
+    }
     for (const t of m.missing) {
       issues.push({ kind: 'missing', person: m.person, type: t, message: `${m.person} (${m.role}) has no ${t}.` });
     }

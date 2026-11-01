@@ -95,17 +95,20 @@ describe('rental grid end to end', () => {
     assert.equal((await doc('bundle.pdf#5')).status, 'excluded');
   });
 
-  test('check lists unsorted, unconfirmed and missing cells', async () => {
+  test('check lists unsorted, unconfirmed, needs-confirming and missing cells', async () => {
     const r = await pm.check(dir);
     assert.equal(r.ok, false);
     const kinds = (k: string) => r.issues.filter(i => i.kind === k);
+    const cells = (k: string) => kinds(k).map(i => [i.person, i.type]).sort();
     assert.equal(kinds('unsorted').length, 1); // bundle#6
     assert.equal(kinds('unconfirmed').length, 8); // 4 docs x owner+type
-    assert.deepEqual(kinds('missing').map(i => [i.person, i.type]).sort(), [['Ana Ruiz', 'Pay stubs'], ['Ben Okafor', 'Photo ID']]);
+    // Suggested documents do not fill a required cell; they are listed apart from missing ones.
+    assert.deepEqual(cells('needs_confirming'), [['Ana Ruiz', 'Bank statements'], ['Ana Ruiz', 'Photo ID'], ['Ben Okafor', 'Pay stubs']]);
+    assert.deepEqual(cells('missing'), [['Ana Ruiz', 'Pay stubs'], ['Ben Okafor', 'Photo ID']]);
     const m = await pm.list(dir, { by: 'missing' });
     assert.deepEqual(m.missing, [
-      { person: 'Ana Ruiz', role: 'tenant', missing: ['Pay stubs'] },
-      { person: 'Ben Okafor', role: 'guarantor', missing: ['Photo ID'] },
+      { person: 'Ana Ruiz', role: 'tenant', missing: ['Pay stubs'], needsConfirming: ['Photo ID', 'Bank statements'] },
+      { person: 'Ben Okafor', role: 'guarantor', missing: ['Photo ID'], needsConfirming: ['Pay stubs'] },
     ]);
   });
 

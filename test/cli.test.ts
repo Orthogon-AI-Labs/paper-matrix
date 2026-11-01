@@ -71,6 +71,8 @@ describe('cli', () => {
 
   test('--input takes the arguments as JSON', async () => {
     const r = await run(dir, 'list', '--input', '{"by":"missing"}');
-    assert.deepEqual(r.out.result.missing.map((m: any) => m.person), ['Ana Ruiz', 'Ben Okafor']);
+    assert.deepEqual(r.out.result.missing.map((m: any) => [m.person, m.missing.length, m.needsConfirming]), [
+      ['Ana Ruiz', 2, []], ['Ben Okafor', 1, []],
+    ]);
   });
 });

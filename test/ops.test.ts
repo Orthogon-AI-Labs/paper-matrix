@@ -123,6 +123,18 @@ describe('operations', () => {
     assert.deepEqual([d.owner!.confirmed, d.type!.confirmed, d.status], [true, false, 'suggested']);
   });
 
+  test('a suggested document does not fill a required cell until confirmed', async () => {
+    const kinds = async () => (await pm.check(dir)).issues
+      .filter(i => i.person === 'Ben Okafor' && i.type === 'Pay stubs').map(i => i.kind);
+    assert.deepEqual(await kinds(), ['missing']);
+    const r = await pm.label(dir, { pages: ['bundle.pdf#1-2'], owner: 'ben-okafor', type: 'pay-stubs', by: 'agent' });
+    assert.deepEqual(await kinds(), ['needs_confirming']);
+    await pm.confirm(dir, { docs: r.docs, field: 'owner' }); // half confirmed is still not confirmed
+    assert.deepEqual(await kinds(), ['needs_confirming']);
+    await pm.confirm(dir, { docs: r.docs });
+    assert.deepEqual(await kinds(), []);
+  });
+
   test('removing a person sends their documents back to Unsorted', async () => {
     await pm.label(dir, { pages: ['lease.pdf'], owner: 'ben-okafor', type: 'lease', by: 'person' });
     const r = await pm.setPeople(dir, { people: [PEOPLE[0]!] });
