@@ -93,11 +93,20 @@ Not yet: OCR languages other than English, and the website.
 pnpm install
 pnpm test     # typecheck + tests; synthetic PDFs with made-up people, network blocked
 pnpm build    # compile to dist/
-pnpm eval:agent --split dev --cases 3   # agent test: local `claude` CLI sorts generated cases via MCP
+pnpm bench:ocr                          # OCR accuracy and speed on 30 scan-like pages
+pnpm eval:agent --set hard --split dev --cases 3 --model claude-sonnet-5-5   # agent test via MCP
 ```
 
-The agent test is not part of `pnpm test`. It needs a signed-in `claude` CLI, costs model usage, and scores page placement against a known grid. Cases use made-up people; `--split heldout` uses separate seeds and prints only totals.
+The agent test is not part of `pnpm test`. It needs a signed-in `claude` CLI, costs model usage, and scores each page as right, wrong (in the wrong cell, the worse outcome) or left unsorted. Cases use made-up people. `--set hard` (default) is mostly scans: noise, skew, blur, sideways pages and phone shots, mixed with born-digital pages, plus joint accounts, nameless continuation pages, nicknames, misspelled names, look-alike types (W-2/1099, pay stub/offer letter, lease/renewal), duplicates and pages that belong to nobody. The harness opens the folder and sets people and types; the agent sorts. `--split heldout` uses separate seeds and prints only totals. `--set basic` is the earlier clean-text set.
 
-Last run (2026-11-01, `claude-opus-5-5`, 2 runs per case): dev 356/356 pages placed right over 20 runs; held-out 338/338 over 20 runs. The free local rules alone (`suggest_labels`) placed 21-23%. These cases have clean text layers, so real scans will be harder.
+Last run (2026-11-02, hard set). Held-out: 10 cases (434 pages), 2 runs per case; dev: 10 cases (220 pages).
+
+| Model | Dev right / wrong / unsorted | Held-out right / wrong / unsorted | Cost per run |
+|---|---|---|---|
+| claude-opus-5-5 | 99.1% / 0% / 0.9% (10 runs) | 99.1% / 0% / 0.9% (20 runs) | $0.27 |
+| claude-sonnet-5-5 | 100% / 0% / 0% (10 runs) | 99.5% / 0% / 0.5% (20 runs) | $0.11 |
+| claude-haiku-5-5 | 99.2% / 0% / 0.8% (30 runs) | 94.5% / 0% / 5.5% (20 runs) | $0.01 |
+
+The free local rules alone (`suggest_labels` with OCR) placed 19% right and 12% wrong on held-out. OCR bench: 0.4% character error rate, 29 of 30 names read exactly, about 1.8 s per page.
 
 MIT licence.
