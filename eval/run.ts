@@ -26,9 +26,13 @@ const { values: opt } = parseArgs({
     model: { type: 'string' },
     concurrency: { type: 'string', default: '3' },
     budget: { type: 'string', default: '3' },
+    // Like the server: page images go to the model only with --images on. Results up to 2026-11-02 used on.
+    images: { type: 'string', default: 'off' },
   },
 });
 if (opt.split !== 'dev' && opt.split !== 'heldout') throw new Error('--split must be dev or heldout');
+if (opt.images !== 'on' && opt.images !== 'off') throw new Error('--images must be on or off');
+const images = opt.images === 'on';
 if (opt.set !== 'hard' && opt.set !== 'basic') throw new Error('--set must be hard or basic');
 const heldout = opt.split === 'heldout';
 const hard = opt.set === 'hard';
@@ -36,7 +40,7 @@ const hard = opt.set === 'hard';
 const SEED_BASE = hard ? (heldout ? 30001 : 101) : heldout ? 9001 : 1;
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const outRoot = join(repo, 'eval', 'out', hard ? `hard-${opt.split}` : opt.split);
-const modelTag = (opt.model ?? 'default').replace(/[^\w.-]+/g, '_');
+const modelTag = (opt.model ?? 'default').replace(/[^\w.-]+/g, '_') + (images ? '' : '-text');
 
 function prompt(dir: string, c: Checklist): string {
   return [
@@ -54,7 +58,8 @@ function hardPrompt(dir: string): string {
     `The folder ${dir} holds the scanned paperwork for a rental application. It is already open in PaperMatrix, with the`,
     'applicants and the document types set (see them with list).',
     'Sort every page into the right person and document type using the papermatrix tools.',
-    'Many pages are scans: their text comes from OCR with a confidence per line, and you can look at any page with render_page.',
+    'Many pages are scans: their text comes from OCR with a confidence per line'
+      + (images ? ', and you can look at any page with render_page.' : '.'),
     'A document that names two applicants (a joint account, a lease) goes under either one of them.',
     'Leave out pages that are not one of the applicants\' documents. If you cannot tell whose or what a page is, leave it',
     'unsorted rather than guess.',
@@ -65,7 +70,7 @@ function hardPrompt(dir: string): string {
 function claude(dir: string, text: string): Promise<{ ok: boolean; json?: any; stderr: string }> {
   const server = {
     command: process.execPath,
-    args: ['--import', join(repo, 'test', 'no-network.ts'), join(repo, 'src', 'cli.ts'), 'mcp', '--root', dir],
+    args: ['--import', join(repo, 'test', 'no-network.ts'), join(repo, 'src', 'cli.ts'), 'mcp', '--root', dir, ...(images ? ['--images'] : [])],
   };
   const cfg = JSON.stringify({ mcpServers: { papermatrix: server } });
   const args = [
@@ -296,7 +301,7 @@ if (hard) {
   }
   const pct = (n: number) => Math.round((n / total) * 1000) / 10;
   const summary = {
-    set: 'hard', split: opt.split, model: opt.model ?? 'default', models: [...new Set(results.flatMap(r => r.models))],
+    set: 'hard', split: opt.split, images, model: opt.model ?? 'default', models: [...new Set(results.flatMap(r => r.models))],
     runs: results.length, cases: Number(opt.cases), runsPerCase: Number(opt.runs), pages: total,
     rightPct: pct(sum('right')), wrongPct: pct(sum('wrong')), unsortedPct: pct(sum('unsorted')),
     right: sum('right'), wrong: sum('wrong'), unsorted: sum('unsorted'),

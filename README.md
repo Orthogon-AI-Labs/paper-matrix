@@ -7,13 +7,14 @@ Built for agents first: one TypeScript core with two front ends, an MCP server a
 ## Privacy
 
 - Your files stay on your machine. PaperMatrix makes no network calls, including for OCR and rendering; the test suite blocks the network to prove it.
-- **But anything an agent reads goes to that agent's model.** If an AI agent reads page text (the `text` tool or `papermatrix text`) or looks at a page (`render_page`), that text or image is sent to whatever model the agent uses. Choose your agent with that in mind.
+- **But anything an agent reads goes to that agent's model.** If an AI agent reads page text (the `text` tool or `papermatrix text`), that text is sent to whatever model the agent uses. Choose your agent with that in mind; a model running on your own machine keeps everything local.
+- **Page images are off unless you turn them on.** By default the MCP server gives the agent text only. Start it with `--images` to add `render_page`, which sends page pictures to the model. Without it, the agent names pages it could not read, and you can look at them yourself with `papermatrix render-page`.
 
 ## Scanned pages
 
 Most real paperwork is scans and phone photos with no text layer. Two things help:
 
-- **Rendering** (`render-page`, MCP `render_page`) draws a page as a PNG, so you or a vision-capable agent can look at it. It uses `@napi-rs/canvas`, which `pdfjs-dist` already installs as an optional dependency.
+- **Rendering** (`render-page`, MCP `render_page` with `--images`) draws a page as a PNG, so you or a vision-capable agent can look at it. It uses `@napi-rs/canvas`, which `pdfjs-dist` already installs as an optional dependency.
 - **OCR** reads image-only pages on your machine, so `text` and `suggest-labels` work on scans. It is optional (about 56 MB, WebAssembly, no platform binaries):
 
   ```bash
@@ -45,9 +46,10 @@ Add `--json` to any command for machine-readable output (`{"ok":true,"result":..
 
 ## Use with agents (MCP)
 
-`papermatrix mcp` runs an MCP server over stdio. It has one tool per operation (`open`, `set_people`, `set_doc_types`, `list`, `text`, `render_page`, `suggest_labels`, `label`, `confirm`, `split`, `join`, `move`, `reorder`, `order_by_page_number`, `exclude`, `restore`, `check`, `export`, `undo`). `render_page` returns the page as an image the agent can see.
+`papermatrix mcp` runs an MCP server over stdio. It has one tool per operation (`open`, `set_people`, `set_doc_types`, `list`, `text`, `render_page`, `suggest_labels`, `label`, `confirm`, `split`, `join`, `move`, `reorder`, `order_by_page_number`, `exclude`, `restore`, `check`, `export`, `undo`), plus `render_page` with `--images`.
 
 - `--root <folder>` (repeatable): the only folders the tools may touch. Paths outside them, including through symlinks, are refused.
+- `--images`: add `render_page`, which returns a page as an image the agent can see. That image is sent to the agent's model. Off by default: the agent then gets text only.
 - `--dir <folder>`: the default workspace, so calls can leave out `dir`. If you give no `--root`, `--dir` is the root.
 - Labels made through MCP are always recorded as `agent` suggestions. A person confirms them (ask your agent to call `confirm` once you have checked).
 
@@ -74,7 +76,9 @@ claude mcp add papermatrix -- npx -y -p papermatrix -p tesseract.js-core@7 -p @t
 
 Until it is on npm, use `"command": "node"` with `"args": ["/path/to/papermatrix/dist/cli.js", "mcp", "--root", "..."]` after `pnpm build`.
 
-**Privacy:** the server makes no network calls and never moves your files; OCR and rendering run locally. But page text and page images that your agent reads (`text`, `render_page`) are sent to the agent's model provider, like anything else you show that agent.
+**Privacy:** the server makes no network calls and never moves your files; OCR and rendering run locally. But page text your agent reads (`text`) is sent to the agent's model provider, and so are page images if you started the server with `--images`.
+
+**Which model:** a small, cheap model is enough. We recommend a Haiku-class model (results below); larger models leave fewer pages unsorted. Any MCP client works, including ones that run a model on your own machine, though we have not tested local models.
 
 ## How it works
 
@@ -101,13 +105,17 @@ The agent test is not part of `pnpm test`. It needs a signed-in `claude` CLI, co
 
 Last run (2026-11-02, hard set). Held-out: 10 cases (434 pages), 2 runs per case; dev: 10 cases (220 pages).
 
-| Model | Dev right / wrong / unsorted | Held-out right / wrong / unsorted | Cost per run |
-|---|---|---|---|
-| claude-opus-5-5 | 99.1% / 0% / 0.9% (10 runs) | 99.1% / 0% / 0.9% (20 runs) | $0.27 |
-| claude-sonnet-5-5 | 100% / 0% / 0% (10 runs) | 99.5% / 0% / 0.5% (20 runs) | $0.11 |
-| claude-haiku-5-5 | 99.2% / 0% / 0.8% (30 runs) | 94.5% / 0% / 5.5% (20 runs) | $0.01 |
+| Model | Page images | Dev right / wrong / unsorted | Held-out right / wrong / unsorted | Cost per run |
+|---|---|---|---|---|
+| claude-haiku-5-5 | off (default) | 99.1% / 0% / 0.9% (10 runs) | 96.1% / 0% / 3.9% (20 runs) | $0.01 |
+| claude-sonnet-5-5 | off (default) | 98.6% / 0% / 1.4% (10 runs) | 97.2% / 0% / 2.8% (20 runs) | $0.11 |
+| claude-opus-5-5 | on | 99.1% / 0% / 0.9% (10 runs) | 99.1% / 0% / 0.9% (20 runs) | $0.27 |
+| claude-sonnet-5-5 | on | 100% / 0% / 0% (10 runs) | 99.5% / 0% / 0.5% (20 runs) | $0.11 |
+| claude-haiku-5-5 | on | 99.2% / 0% / 0.8% (30 runs) | 94.5% / 0% / 5.5% (20 runs) | $0.01 |
 
-**Which model:** any of the three works. Haiku costs about a tenth of Sonnet and put no page in the wrong cell, but it leaves more pages unsorted (5.5% on held-out), mostly unnamed continuation pages such as a statement's page 2 scanned before page 1. After a Haiku run, look at the unsorted pages (`list`), or use Sonnet if you want fewer pages left to sort by hand.
+`--images off` is the default for both the server and `pnpm eval:agent`; pass `--images on` to repeat the image runs. Opus was not rerun with images off.
+
+**Which model:** we recommend a Haiku-class model. Haiku costs about a tenth of Sonnet, and no model put a page in the wrong cell. Haiku does leave more pages unsorted (4–6% on held-out), mostly unnamed continuation pages such as a statement's page 2 scanned before page 1. After a run, look at the unsorted pages (`list`) and sort those yourself, or use a larger model to leave fewer. Turning page images on helped Sonnet (97.2% to 99.5% right) but not Haiku.
 
 The free local rules alone (`suggest_labels` with OCR) placed 19% right and 12% wrong on held-out. OCR bench: 0.4% character error rate, 29 of 30 names read exactly, about 1.8 s per page.
 

@@ -29,8 +29,11 @@ Any op also takes --input '<json>' with the op's arguments as a JSON object.
   check                                 exit code 2 when there are issues
   export [--out folder] [--per-person] [--allow-suggested]
   undo
-  mcp [--dir folder] [--root folder ..]   run the MCP server on stdio; tools may only touch the --root folders
+  mcp [--dir folder] [--root folder ..] [--images]
+                                        run the MCP server on stdio; tools may only touch the --root folders
                                         (default: --dir). --dir is the workspace used when a call gives none.
+                                        --images adds render_page, which sends page images to the model;
+                                        without it the model gets text only.
 `;
 
 type Flags = Record<string, string[] | true>;
@@ -126,7 +129,7 @@ function main(argv: string[]) {
     case 'render-page':
       return pm.renderPage(dir, { page: one('page') ?? '', dpi: num('dpi'), rotate: num('rotate'), out: one('out'), ...input });
     case 'mcp':
-      return serve({ roots: many('root') ?? (one('dir') ? [one('dir')!] : []), defaultDir: one('dir') }).then(() => undefined);
+      return serve({ roots: many('root') ?? (one('dir') ? [one('dir')!] : []), defaultDir: one('dir'), images: bool('images') }).then(() => undefined);
     case undefined:
     case 'help':
       return null;

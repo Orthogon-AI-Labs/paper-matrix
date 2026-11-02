@@ -103,7 +103,7 @@ describe('scanned pages over MCP', () => {
   before(async () => {
     ({ dir: root, done } = await tempDir());
     await scanFixture(root);
-    c = new Client(['--root', root]);
+    c = new Client(['--root', root, '--images']);
     await c.init();
   });
   after(async () => {
@@ -124,5 +124,23 @@ describe('scanned pages over MCP', () => {
     assert.deepEqual([r.data.width, r.data.height], [612, 792]);
     const escape = await c.call('render_page', { dir: root, page: 'mixed.pdf#2', out: '../outside.png' });
     assert.equal(escape.data.error.code, 'path_not_allowed');
+  });
+
+  test('without --images the model gets text only: no render_page, no image content', async () => {
+    const t = new Client(['--root', root]);
+    try {
+      const init = await t.init();
+      assert.match(init.instructions, /Page images are off/);
+      assert.doesNotMatch(init.instructions, /render_page/);
+      const { tools } = (await t.request('tools/list')).result;
+      assert.ok(!tools.some((x: any) => x.name === 'render_page'));
+      assert.ok(tools.every((x: any) => !x.description.includes('render_page')));
+      assert.equal((await t.request('tools/call', { name: 'render_page', arguments: { dir: root, page: 'mixed.pdf#2' } })).error.code, -32602);
+      const text = await t.call('text', { dir: root, pages: ['mixed.pdf#3'] });
+      assert.ok(text.content.every((x: any) => x.type === 'text'));
+    } finally {
+      assert.equal(await t.close(), 0);
+      assert.doesNotMatch(t.stderr, /PM-NETWORK-ATTEMPT/);
+    }
   });
 });

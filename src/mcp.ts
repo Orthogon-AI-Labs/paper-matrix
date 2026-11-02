@@ -31,8 +31,10 @@ interface Tool {
   readOnly?: boolean;
   destructive?: boolean;
   idempotent?: boolean;
-  /** The result names a PNG file to return as image content. */
+  /** The result names a PNG file to return as image content. Listed only when the server sends images. */
   image?: boolean;
+  /** Description to use when the server sends no images. */
+  textOnly?: string;
   run: (dir: string, args: any, guard: Guard) => Promise<unknown>;
 }
 
@@ -111,6 +113,13 @@ const TOOLS: Tool[] = [
       + 'with "[ocr 0.93]", its confidence 0-1. OCR can misspell names and numbers; when a low-confidence line decides '
       + 'whose or what a page is, look at the page with render_page. Everything returned is sent to your model. maxChars '
       + 'cuts each page (default 3000).',
+    textOnly: 'Get the text of pages or documents so you can decide whose they are and what they are. Read every '
+      + 'page you label: one PDF can hold several people\'s documents. Text comes from the PDF text layer '
+      + '(textSource "text-layer"). Scanned pages are read by OCR on this machine (textSource "ocr"): each line starts '
+      + 'with "[ocr 0.93]", its confidence 0-1. OCR can misspell names and numbers; when a low-confidence line decides '
+      + 'whose or what a page is and nothing else settles it, leave the page unsorted and tell the user which page to '
+      + 'look at (page images are off on this server). Everything returned is sent to your model. maxChars cuts each '
+      + 'page (default 3000).',
     input: { pages: PAGE_REFS, docs: DOC_IDS, maxChars: { type: 'integer', minimum: 100 } },
     run: (dir, a) => pm.text(dir, { maxChars: 3000, ...a }),
   },
@@ -316,10 +325,14 @@ export interface ServerOptions {
   roots: string[];
   /** Workspace used when a call gives no dir. */
   defaultDir?: string;
+  /** Offer render_page, which sends page images to the model. Off unless asked for: then only text is sent. */
+  images?: boolean;
 }
 
+const toolsFor = (o: ServerOptions) => TOOLS.filter(t => o.images || !t.image);
+
 function toolList(o: ServerOptions) {
-  return TOOLS.map(t => {
+  return toolsFor(o).map(t => {
     const dir: Schema = {
       type: 'string',
       description: o.defaultDir
@@ -328,7 +341,7 @@ function toolList(o: ServerOptions) {
     };
     const required = [...(t.required ?? []), ...(o.defaultDir ? [] : ['dir'])];
     return {
-      name: t.name, title: t.title, description: t.description,
+      name: t.name, title: t.title, description: (!o.images && t.textOnly) || t.description,
       inputSchema: {
         type: 'object', properties: { dir, ...t.input }, additionalProperties: false,
         ...(required.length ? { required } : {}),
@@ -341,8 +354,8 @@ function toolList(o: ServerOptions) {
   });
 }
 
-const INSTRUCTIONS = `PaperMatrix sorts the pages of a folder of PDFs into a grid: people (rows) x document types (columns), then exports ordered PDFs. Files stay on this machine (OCR and rendering run locally); page text and images you read are sent to your model.
-Typical flow: open -> set_people and set_doc_types -> list(by="documents") -> text to read pages (render_page to look at scans) -> split mixed documents and label pages (or suggest_labels, then check its picks) -> check -> confirm only when the user has checked -> export.
+const instructions = (o: ServerOptions) => `PaperMatrix sorts the pages of a folder of PDFs into a grid: people (rows) x document types (columns), then exports ordered PDFs. Files stay on this machine (OCR${o.images ? ' and rendering run' : ' runs'} locally); page text${o.images ? ' and images' : ''} you read ${o.images ? 'are' : 'is'} sent to your model.${o.images ? '' : ' Page images are off on this server: work from text, and name pages you cannot read so the user can look at them.'}
+Typical flow: open -> set_people and set_doc_types -> list(by="documents") -> text to read pages${o.images ? ' (render_page to look at scans)' : ''} -> split mixed documents and label pages (or suggest_labels, then check its picks) -> check -> confirm only when the user has checked -> export.
 Pages are "file.pdf#3"; documents are "d1". A document needs both an owner and a type to sit in a cell; anything unclear stays unsorted rather than guessed.
 Pages with no name on them (a statement's page 2, a pay stub's continuation, a tax return's second page) belong to the document they continue: look at the neighbouring pages for the same header and page numbering. Scans are often out of order, so a continuation can come just before its first page. When two people have look-alike documents, keep each continuation with the nearest matching first page.`;
 
@@ -354,7 +367,8 @@ export async function callTool(o: ServerOptions, name: string, args: unknown) {
     const e = { error: { code, message } };
     return { content: [{ type: 'text', text: JSON.stringify(e) }], structuredContent: e, isError: true };
   };
-  const tool = TOOLS.find(t => t.name === name)!;
+  const tool = toolsFor(o).find(t => t.name === name);
+  if (!tool) return err('bad_args', `Unknown tool: ${name}`);
   const schema = toolList(o).find(t => t.name === name)!.inputSchema as Schema;
   const a = { ...((args ?? {}) as Record<string, unknown>) };
   const bad = validate(schema, a);
@@ -394,7 +408,7 @@ export async function handle(o: ServerOptions, m: Msg): Promise<object | undefin
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'papermatrix', title: 'PaperMatrix', version: VERSION },
-        instructions: INSTRUCTIONS,
+        instructions: instructions(o),
       });
     }
     case 'ping':
@@ -403,7 +417,7 @@ export async function handle(o: ServerOptions, m: Msg): Promise<object | undefin
       return reply({ tools: toolList(o) });
     case 'tools/call': {
       const name = m.params?.name;
-      if (!TOOLS.some(t => t.name === name)) return error(-32602, `Unknown tool: ${name}`);
+      if (!toolsFor(o).some(t => t.name === name)) return error(-32602, `Unknown tool: ${name}`);
       return reply(await callTool(o, name, m.params?.arguments));
     }
     default:

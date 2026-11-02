@@ -33,11 +33,11 @@ describe('mcp server', () => {
     assert.deepEqual((await c.request('ping')).result, {});
   });
 
-  test('lists one tool per operation, each with a description and input schema', async () => {
+  test('lists one tool per operation, each with a description and input schema (no render_page without --images)', async () => {
     const { tools } = (await c.request('tools/list')).result;
     assert.deepEqual(tools.map((t: any) => t.name).sort(), [
       'check', 'confirm', 'exclude', 'export', 'join', 'label', 'list', 'move', 'open', 'order_by_page_number',
-      'render_page', 'reorder', 'restore', 'set_doc_types', 'set_people', 'split', 'suggest_labels', 'text', 'undo',
+      'reorder', 'restore', 'set_doc_types', 'set_people', 'split', 'suggest_labels', 'text', 'undo',
     ]);
     for (const t of tools) {
       assert.ok(t.description.length > 30, t.name);
