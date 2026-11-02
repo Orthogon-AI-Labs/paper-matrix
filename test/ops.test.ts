@@ -179,8 +179,4 @@ describe('operations', () => {
     assert.deepEqual((await pm.open(dir)).missing, ['late.pdf']);
     assert.ok((await pm.check(dir)).issues.some(i => i.kind === 'source_missing' && i.file === 'late.pdf'));
   });
-
-  test('render_page is not in milestone 1', async () => {
-    await assert.rejects(pm.renderPage(), { code: 'not_implemented' });
-  });
 });

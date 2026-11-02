@@ -1,6 +1,7 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, join as joinPath, resolve } from 'node:path';
-import { readPdfText, sha256, writePdf } from './pdf.ts';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { basename, dirname, join as joinPath, resolve } from 'node:path';
+import { OCR_DPI, OCR_ENGINE, ocrAvailable, ocrPage, type OcrPage } from './ocr.ts';
+import { canRender, readPdfText, renderPages, sha256, writePdf, type Canvas } from './pdf.ts';
 import { STARTERS } from './starters.ts';
 import { suggestOwner, suggestType } from './suggest.ts';
 import {
@@ -23,6 +24,8 @@ export interface OpenResult {
   sources: number;
   pages: number;
   documents: number;
+  /** Pages of the new files with no text layer: how many were read by OCR, and why the rest were not. */
+  scanned?: { pages: number; ocr: number; note?: string };
 }
 
 /**
@@ -53,8 +56,27 @@ export async function open(dir: string, a: { files?: string[] } = {}): Promise<O
     if (!names.includes(s.file) && !a.files) missing.push(s.file);
   }
   // Read all new files before changing anything, so one bad file adds nothing.
-  const read: { file: string; bytes: Uint8Array; pages: { printedNumber: number | null }[] }[] = [];
+  const read: { file: string; bytes: Uint8Array; pages: { text: string; printedNumber: number | null }[] }[] = [];
   for (const f of fresh) read.push({ ...f, pages: await readPdfText(f.bytes, f.file) });
+  // OCR pages with no text layer now, so their printed page numbers are known and later reads hit the cache.
+  const scans = read.map(f => ({
+    file: f.file, bytes: f.bytes, sha: sha256(f.bytes),
+    indexes: f.pages.flatMap((p, i) => (hasTextLayer(p.text) ? [] : [i])),
+  })).filter(t => t.indexes.length);
+  let scanned: OpenResult['scanned'];
+  if (scans.length) {
+    const total = scans.reduce((n, t) => n + t.indexes.length, 0);
+    const note = ocrMissingNote();
+    if (note) scanned = { pages: total, ocr: 0, note };
+    else {
+      const done = await ocrSources(dir, scans);
+      for (const f of read) {
+        const t = scans.find(x => x.file === f.file);
+        for (const idx of t?.indexes ?? []) f.pages[idx]!.printedNumber ??= done.get(`${t!.sha}:${idx}`)?.printedNumber ?? null;
+      }
+      scanned = { pages: total, ocr: done.size };
+    }
+  }
   const apply = (w: Workspace) => {
     for (const f of read) {
       w.sources.push({ file: f.file, sha256: sha256(f.bytes), pageCount: f.pages.length });
@@ -75,7 +97,7 @@ export async function open(dir: string, a: { files?: string[] } = {}): Promise<O
   }
   return {
     workspace: workspacePath(dir), created: !existing, added, changed, missing,
-    sources: ws.sources.length, pages: ws.pages.length, documents: ws.documents.length,
+    sources: ws.sources.length, pages: ws.pages.length, documents: ws.documents.length, ...(scanned && { scanned }),
   };
 }
 
@@ -382,7 +404,7 @@ export async function suggestLabels(dir: string, a: { docs?: string[] } = {}) {
     const open = (l: Label | null) => !l || (l.source === 'rule' && !l.confirmed);
     for (const d of docs) {
       if (d.status === 'excluded') continue;
-      const text = d.pages.filter(id => !pages.get(id)!.excluded).map(id => texts.get(id) ?? '').join('\n');
+      const text = d.pages.filter(id => !pages.get(id)!.excluded).map(id => texts.get(id)?.text ?? '').join('\n');
       const s: Suggestion = { doc: d.id };
       if (open(d.owner) && w.people.length) {
         const g = suggestOwner(text, w.people);
@@ -406,28 +428,123 @@ export async function suggestLabels(dir: string, a: { docs?: string[] } = {}) {
   }, ws);
 }
 
-async function pageTexts(dir: string, ws: State, only?: Set<string>): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  for (const src of ws.sources) {
-    const ids = ws.pages.filter(p => p.source === src.file && (!only || only.has(p.id)));
-    if (!ids.length) continue;
-    const text = await readPdfText(await readSource(dir, src), src.file);
-    for (const p of ids) out.set(p.id, text[p.index]?.text ?? '');
+// ---------- page text and scans ----------
+
+/** A page has a usable text layer when it holds at least this many non-space characters. */
+const MIN_TEXT = 20;
+const hasTextLayer = (t: string) => t.replace(/\s/g, '').length >= MIN_TEXT;
+const OCR_CACHE = '.papermatrix-ocr.json';
+
+interface PageContent {
+  text: string;
+  source: 'text-layer' | 'ocr' | 'none';
+  ocr?: OcrPage;
+}
+
+/** Why scanned pages cannot be read by OCR here, or undefined when they can. */
+function ocrMissingNote(): string | undefined {
+  if (!canRender()) return 'Scanned page: rendering is not installed (npm install @napi-rs/canvas), so OCR cannot run.';
+  if (!ocrAvailable()) {
+    return process.env.PAPERMATRIX_OCR === 'off'
+      ? 'Scanned page: OCR is turned off (PAPERMATRIX_OCR=off). Use render_page to look at it.'
+      : 'Scanned page: OCR is not installed (npm install tesseract.js-core@7 @tesseract.js-data/eng@1). Use render_page to look at it.';
+  }
+  return undefined;
+}
+
+type OcrCache = { engine: string; pages: Record<string, OcrPage> };
+
+async function readOcrCache(dir: string): Promise<OcrCache> {
+  try {
+    const c = JSON.parse(await readFile(joinPath(dir, OCR_CACHE), 'utf8')) as OcrCache;
+    if (c.engine === OCR_ENGINE && c.pages && typeof c.pages === 'object') return c;
+  } catch {
+    // missing or unreadable: start over
+  }
+  return { engine: OCR_ENGINE, pages: {} };
+}
+
+/** OCR the given pages (keyed "sha256:index"), reusing cached results; new results are saved next to the workspace. */
+async function ocrSources(dir: string, todo: { file: string; bytes: Uint8Array; sha: string; indexes: number[] }[]) {
+  const cache = await readOcrCache(dir);
+  const out = new Map<string, OcrPage>();
+  let added = false;
+  for (const t of todo) {
+    const missing = t.indexes.filter(i => {
+      const hit = cache.pages[`${t.sha}:${i}`];
+      if (hit) out.set(`${t.sha}:${i}`, hit);
+      return !hit;
+    });
+    if (!missing.length) continue;
+    await renderPages(t.bytes, t.file, missing, OCR_DPI, async (i, canvas, make, dpi) => {
+      const page = await ocrPage(canvas, make, dpi);
+      cache.pages[`${t.sha}:${i}`] = page;
+      out.set(`${t.sha}:${i}`, page);
+      added = true;
+    });
+  }
+  if (added) {
+    const path = joinPath(dir, OCR_CACHE), tmp = `${path}.${process.pid}.tmp`;
+    await writeFile(tmp, JSON.stringify(cache) + '\n', 'utf8');
+    await rename(tmp, path);
   }
   return out;
 }
 
-/** Page text, so an agent can read pages and label them. `maxChars` cuts each page's text. */
+async function pageTexts(dir: string, ws: State, only?: Set<string>): Promise<Map<string, PageContent>> {
+  const out = new Map<string, PageContent>();
+  const scans: { file: string; bytes: Uint8Array; sha: string; indexes: number[]; ids: string[] }[] = [];
+  for (const src of ws.sources) {
+    const ids = ws.pages.filter(p => p.source === src.file && (!only || only.has(p.id)));
+    if (!ids.length) continue;
+    const bytes = await readSource(dir, src);
+    const text = await readPdfText(bytes, src.file);
+    const scan = { file: src.file, bytes, sha: src.sha256, indexes: [] as number[], ids: [] as string[] };
+    for (const p of ids) {
+      const t = text[p.index]?.text ?? '';
+      if (hasTextLayer(t)) out.set(p.id, { text: t, source: 'text-layer' });
+      else {
+        out.set(p.id, { text: t, source: 'none' });
+        scan.indexes.push(p.index);
+        scan.ids.push(p.id);
+      }
+    }
+    if (scan.indexes.length) scans.push(scan);
+  }
+  if (scans.length && !ocrMissingNote()) {
+    const done = await ocrSources(dir, scans);
+    for (const s of scans) {
+      s.indexes.forEach((idx, k) => {
+        const ocr = done.get(`${s.sha}:${idx}`);
+        if (ocr) out.set(s.ids[k]!, { text: ocr.lines.map(l => l.text).join('\n'), source: 'ocr', ocr });
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Page text, so an agent can read pages and label them. `maxChars` cuts each page's text.
+ * Pages with no text layer are read by OCR when it is installed: each line is marked "[ocr 0.93]" with its confidence.
+ */
 export async function text(dir: string, a: { pages?: string[]; docs?: string[]; maxChars?: number }) {
   const ws = await loadOrFail(dir);
   const ids = a.docs?.length ? a.docs.flatMap(id => getDoc(ws, id).pages) : resolvePages(ws, a.pages ?? []);
   const texts = await pageTexts(dir, ws, new Set(ids));
   const pages = pageMap(ws);
+  const note = ocrMissingNote();
   return {
-    pages: ids.map(id => ({
-      page: id, doc: docOfPage(ws, id).id, printedNumber: pages.get(id)!.printedNumber,
-      excluded: pages.get(id)!.excluded, ...cut(texts.get(id) ?? '', a.maxChars),
-    })),
+    pages: ids.map(id => {
+      const c = texts.get(id) ?? { text: '', source: 'none' as const };
+      const body = c.ocr ? c.ocr.lines.map(l => `[ocr ${l.confidence.toFixed(2)}] ${l.text}`).join('\n') : c.text;
+      return {
+        page: id, doc: docOfPage(ws, id).id, printedNumber: pages.get(id)!.printedNumber,
+        excluded: pages.get(id)!.excluded, textSource: c.source,
+        ...(c.ocr && { ocrConfidence: c.ocr.confidence, ...(c.ocr.rotation && { rotation: c.ocr.rotation }) }),
+        ...cut(body, a.maxChars),
+        ...(c.source === 'none' && { note: note ?? 'No text found on this page.' }),
+      };
+    }),
   };
 }
 
@@ -642,6 +759,40 @@ export async function undo(dir: string) {
 }
 
 /** Rendering pages to PNG needs a canvas package; it is left out of milestone 1. */
-export async function renderPage(): Promise<never> {
-  fail('not_implemented', 'render_page is not in this version. Use "text" to read a page.');
+const RENDERS = '.papermatrix-renders';
+
+/**
+ * Render one page to a PNG file on this machine (default `<dir>/.papermatrix-renders/<page>.png`), so a person or a
+ * vision-capable agent can look at it. Scans that OCR found sideways or upside down are turned upright unless
+ * `rotate` is given (degrees clockwise).
+ */
+export async function renderPage(dir: string, a: { page: string; dpi?: number; rotate?: number; out?: string }) {
+  const ws = await loadOrFail(dir);
+  if (typeof a.page !== 'string' || !a.page.includes('#')) fail('bad_args', 'Give one page, e.g. "scan.pdf#3".');
+  const [id] = resolvePages(ws, [a.page]);
+  const page = pageMap(ws).get(id!)!;
+  const src = ws.sources.find(s => s.file === page.source)!;
+  const dpi = a.dpi ?? 100;
+  if (!(dpi >= 36 && dpi <= 300)) fail('bad_args', 'dpi must be between 36 and 300.');
+  if (a.rotate !== undefined && ![0, 90, 180, 270].includes(a.rotate)) fail('bad_args', 'rotate must be 0, 90, 180 or 270.');
+  const rotate = a.rotate ?? (await readOcrCache(dir)).pages[`${src.sha256}:${page.index}`]?.rotation ?? 0;
+  const out = resolve(dir, a.out ?? joinPath(RENDERS, `${id!.replace(/[^\w.-]+/g, '_')}.png`));
+  if (!/\.png$/i.test(out)) fail('bad_args', 'out must end in .png.');
+  let png: Buffer | undefined, width = 0, height = 0;
+  await renderPages(await readSource(dir, src), src.file, [page.index], dpi, async (_i, canvas, make) => {
+    let img: Canvas = canvas;
+    if (rotate) {
+      const turned = rotate % 180 !== 0;
+      img = make(turned ? canvas.height : canvas.width, turned ? canvas.width : canvas.height);
+      const x = img.getContext('2d');
+      x.translate(img.width / 2, img.height / 2);
+      x.rotate((rotate * Math.PI) / 180);
+      x.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    }
+    png = img.toBuffer('image/png');
+    ({ width, height } = img);
+  });
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, png!);
+  return { page: id!, file: out, width, height, dpi, rotated: rotate, bytes: png!.length };
 }

@@ -1,67 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
 import { markers, rentalFixture, tempDir } from './helpers.ts';
-
-const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
-const noNet = fileURLToPath(new URL('./no-network.ts', import.meta.url));
-
-/** A minimal MCP client over the server's stdio, with the network blocked in the server process. */
-class Client {
-  proc: ChildProcessWithoutNullStreams;
-  stderr = '';
-  private next = 1;
-  private waiting = new Map<number | null, (m: any) => void>();
-  constructor(args: string[]) {
-    this.proc = spawn(process.execPath, ['--import', noNet, cli, 'mcp', ...args], {
-      env: { ...process.env, PM_NETWORK_REPORT: '1' },
-    });
-    this.proc.stderr.on('data', d => (this.stderr += d));
-    createInterface({ input: this.proc.stdout }).on('line', line => {
-      const m = JSON.parse(line);
-      this.waiting.get(m.id)?.(m);
-      this.waiting.delete(m.id);
-    });
-  }
-  raw(line: string, id: number | null): Promise<any> {
-    return new Promise(res => {
-      this.waiting.set(id, res);
-      this.proc.stdin.write(line + '\n');
-    });
-  }
-  request(method: string, params?: unknown): Promise<any> {
-    const id = this.next++;
-    return this.raw(JSON.stringify({ jsonrpc: '2.0', id, method, params }), id);
-  }
-  notify(method: string) {
-    this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method }) + '\n');
-  }
-  async init(version = '2025-11-25') {
-    const r = await this.request('initialize', { protocolVersion: version, capabilities: {}, clientInfo: { name: 'test', version: '0' } });
-    this.notify('notifications/initialized');
-    return r.result;
-  }
-  /** Call a tool; returns structuredContent, and checks the text content says the same. */
-  async call(name: string, args: Record<string, unknown>): Promise<{ isError: boolean; data: any }> {
-    const r = await this.request('tools/call', { name, arguments: args });
-    assert.ok(r.result, `tools/call ${name} gave a JSON-RPC error: ${JSON.stringify(r.error)}`);
-    assert.deepEqual(JSON.parse(r.result.content[0].text), r.result.structuredContent);
-    return { isError: !!r.result.isError, data: r.result.structuredContent };
-  }
-  async ok(name: string, args: Record<string, unknown>) {
-    const r = await this.call(name, args);
-    assert.equal(r.isError, false, `${name}: ${JSON.stringify(r.data)}`);
-    return r.data;
-  }
-  close(): Promise<number | null> {
-    this.proc.stdin.end();
-    return new Promise(res => this.proc.on('close', res));
-  }
-}
+import { Client } from './mcp-client.ts';
 
 describe('mcp server', () => {
   let root: string, dir: string, done: () => Promise<void>, c: Client;
@@ -95,7 +37,7 @@ describe('mcp server', () => {
     const { tools } = (await c.request('tools/list')).result;
     assert.deepEqual(tools.map((t: any) => t.name).sort(), [
       'check', 'confirm', 'exclude', 'export', 'join', 'label', 'list', 'move', 'open', 'order_by_page_number',
-      'reorder', 'restore', 'set_doc_types', 'set_people', 'split', 'suggest_labels', 'text', 'undo',
+      'render_page', 'reorder', 'restore', 'set_doc_types', 'set_people', 'split', 'suggest_labels', 'text', 'undo',
     ]);
     for (const t of tools) {
       assert.ok(t.description.length > 30, t.name);
@@ -187,7 +129,7 @@ describe('mcp server', () => {
       const r = await c.call(name, args);
       assert.deepEqual([r.isError, r.data.error.code], [true, code], `${name} ${JSON.stringify(args)}: ${JSON.stringify(r.data)}`);
     }
-    const unknownTool = await c.request('tools/call', { name: 'render_page', arguments: {} });
+    const unknownTool = await c.request('tools/call', { name: 'scan_everything', arguments: {} });
     assert.equal(unknownTool.error.code, -32602);
     assert.equal((await c.request('resources/list')).error.code, -32601);
     assert.equal((await c.raw('{not json', null)).error.code, -32700);

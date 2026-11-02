@@ -1,0 +1,59 @@
+// OCR bench: scan-like pages from test/scan.ts (every image capture x 5 texts), read by the shipped pipeline.
+// Reports character error rate, names read exactly, and time per page. Seeds 70001+ are used by nothing else.
+//   pnpm bench:ocr
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { OCR_DPI, ocrPage } from '../src/ocr.ts';
+import { renderPages } from '../src/pdf.ts';
+import { CAPTURES, makeScanPdf } from '../test/scan.ts';
+
+const TEXTS = [
+  ['Northwind Logistics', 'Earnings Statement', 'Employee: Maya R. Okafor', 'Pay period: 2026-08-01 to 2026-08-15', 'Gross pay 4,312.55', 'Net pay 3,120.08'],
+  ['Meadow Credit Union', 'Monthly Statement', 'Account holders: Jonas Eklund and Tessa Eklund', 'Statement period: Sep 1 - Sep 30, 2026', 'Beginning balance 2,910.44'],
+  ['STATE OF NORTH EXAMPLE', 'DRIVER LICENSE', 'DL 48211907', 'VARGA, SAMIR', 'DOB 1988-04-12'],
+  ['Form W-2 Wage and Tax Statement 2025', "Employee's name: Grace L. Haddad", 'Employer: Lumen Software Ltd', 'Wages, tips 82,400.00'],
+  ['RESIDENTIAL LEASE RENEWAL', 'Tenant: Pablo Castillo', 'Renewal term: 12 months from 2026-12-01', 'Monthly rent 2,450.00'],
+];
+const NAMES = ['Maya R. Okafor', 'Tessa Eklund', 'VARGA, SAMIR', 'Grace L. Haddad', 'Pablo Castillo'];
+const captures = CAPTURES.filter(c => c !== 'text');
+const pages = TEXTS.flatMap((lines, t) => captures.map((capture, k) => ({ lines, footer: 'Page 1 of 1', capture, seed: 70001 + t * 10 + k, t })));
+
+function lev(a: string, b: string): number {
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let p = d[0]!;
+    d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = d[j]!;
+      d[j] = Math.min(d[j]! + 1, d[j - 1]! + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1));
+      p = t;
+    }
+  }
+  return d[b.length]!;
+}
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+
+const dir = await mkdtemp(join(tmpdir(), 'papermatrix-ocr-bench-'));
+try {
+  await makeScanPdf(join(dir, 'bench.pdf'), pages);
+  const rows: Record<string, { cer: number; name: boolean; ms: number; conf: number }[]> = {};
+  await renderPages(await readFile(join(dir, 'bench.pdf')), 'bench.pdf', pages.map((_, i) => i), OCR_DPI, async (i, c, make, dpi) => {
+    const t0 = performance.now();
+    const r = await ocrPage(c, make, dpi);
+    const p = pages[i]!, got = norm(r.lines.map(l => l.text).join(' ')), want = norm([...p.lines, p.footer].join(' '));
+    if (process.env.BENCH_DEBUG && p.capture === process.env.BENCH_DEBUG) console.log(p.seed, r.rotation, r.confidence, JSON.stringify(got.slice(0, 90)));
+    (rows[p.capture] ??= []).push({
+      cer: Math.min(1, lev(got, want) / want.length), name: got.includes(norm(NAMES[p.t]!)), ms: performance.now() - t0, conf: r.confidence,
+    });
+  });
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  for (const [cap, rs] of Object.entries(rows)) {
+    console.log(`${cap.padEnd(9)} CER ${(avg(rs.map(r => r.cer)) * 100).toFixed(1)}%  names ${rs.filter(r => r.name).length}/${rs.length}`
+      + `  conf ${avg(rs.map(r => r.conf)).toFixed(2)}  ${avg(rs.map(r => r.ms)).toFixed(0)} ms/page`);
+  }
+  const all = Object.values(rows).flat();
+  console.log(`all       CER ${(avg(all.map(r => r.cer)) * 100).toFixed(1)}%  names ${all.filter(r => r.name).length}/${all.length}  ${avg(all.map(r => r.ms)).toFixed(0)} ms/page`);
+} finally {
+  await rm(dir, { recursive: true, force: true });
+}

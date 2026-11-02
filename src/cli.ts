@@ -6,7 +6,8 @@ import { serve } from './mcp.ts';
 const HELP = `papermatrix <op> [options] [--dir <folder>] [--json]
 
 Sorts the PDFs in a folder into a people x document-type grid. Files never leave this machine.
-Page refs look like file.pdf#3 or file.pdf#3-5 or file.pdf (all pages). Document ids look like d3.
+Scanned pages: OCR runs locally when tesseract.js-core and @tesseract.js-data/eng are installed (PAPERMATRIX_OCR=off
+turns it off). Page refs look like file.pdf#3 or file.pdf#3-5 or file.pdf (all pages). Document ids look like d3.
 Any op also takes --input '<json>' with the op's arguments as a JSON object.
 
   open                                  index the PDFs in the folder
@@ -22,7 +23,8 @@ Any op also takes --input '<json>' with the op's arguments as a JSON object.
   join --docs d1 d2 ..
   order-by-page-number [--docs d1 ..]
   suggest-labels [--docs d1 ..]         local name and keyword matching; results are suggestions
-  text (--pages ref .. | --doc d1 ..)   page text
+  text (--pages ref .. | --doc d1 ..)   page text; scanned pages are read by OCR when installed
+  render-page --page ref [--dpi 100] [--rotate 0|90|180|270] [--out file.png]   render one page to a PNG
   list [--by grid|owner|type|missing|documents]
   check                                 exit code 2 when there are issues
   export [--out folder] [--per-person] [--allow-suggested]
@@ -122,7 +124,7 @@ function main(argv: string[]) {
     case 'undo':
       return pm.undo(dir);
     case 'render-page':
-      return pm.renderPage();
+      return pm.renderPage(dir, { page: one('page') ?? '', dpi: num('dpi'), rotate: num('rotate'), out: one('out'), ...input });
     case 'mcp':
       return serve({ roots: many('root') ?? (one('dir') ? [one('dir')!] : []), defaultDir: one('dir') }).then(() => undefined);
     case undefined:

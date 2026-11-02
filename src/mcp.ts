@@ -1,6 +1,6 @@
 // MCP server over stdio: newline-delimited JSON-RPC 2.0, per the MCP spec (2025-11-25).
 // Hand-written to avoid the SDK's dependency tree; it covers what a tools-only server needs.
-import { realpath } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -31,6 +31,8 @@ interface Tool {
   readOnly?: boolean;
   destructive?: boolean;
   idempotent?: boolean;
+  /** The result names a PNG file to return as image content. */
+  image?: boolean;
   run: (dir: string, args: any, guard: Guard) => Promise<unknown>;
 }
 
@@ -104,8 +106,11 @@ const TOOLS: Tool[] = [
   {
     name: 'text', title: 'Read page text', readOnly: true,
     description: 'Get the text of pages or documents so you can decide whose they are and what they are. Read every '
-      + 'page you label: one PDF can hold several people\'s documents. Text comes from the PDF text layer; scanned pages '
-      + 'without one come back empty. Everything returned is sent to your model. maxChars cuts each page (default 3000).',
+      + 'page you label: one PDF can hold several people\'s documents. Text comes from the PDF text layer '
+      + '(textSource "text-layer"). Scanned pages are read by OCR on this machine (textSource "ocr"): each line starts '
+      + 'with "[ocr 0.93]", its confidence 0-1. OCR can misspell names and numbers; when a low-confidence line decides '
+      + 'whose or what a page is, look at the page with render_page. Everything returned is sent to your model. maxChars '
+      + 'cuts each page (default 3000).',
     input: { pages: PAGE_REFS, docs: DOC_IDS, maxChars: { type: 'integer', minimum: 100 } },
     run: (dir, a) => pm.text(dir, { maxChars: 3000, ...a }),
   },
@@ -205,6 +210,24 @@ const TOOLS: Tool[] = [
     run: async (dir, a, guard) => {
       if (a.out !== undefined) a.out = await guard(resolve(dir, a.out), 'out');
       return pm.exportPdfs(dir, a);
+    },
+  },
+  {
+    name: 'render_page', title: 'Look at a page', readOnly: true, image: true,
+    description: 'Render one page as a PNG image and return it, so you can see it: use it when text is empty, OCR '
+      + 'confidence is low, or the layout matters (a photo ID, a form, a signature). Scans OCR found sideways are turned '
+      + 'upright unless rotate is given. The PNG is also saved under <dir>/.papermatrix-renders (or out, which must be '
+      + 'inside an allowed folder). The image is sent to your model. dpi 36-300, default 100.',
+    input: {
+      page: { type: 'string', description: 'One page ref, e.g. "scan.pdf#3".' },
+      dpi: { type: 'integer', minimum: 36, maximum: 300 },
+      rotate: { type: 'integer', enum: [0, 90, 180, 270], description: 'Degrees clockwise; overrides the OCR guess.' },
+      out: { type: 'string' },
+    },
+    required: ['page'],
+    run: async (dir, a, guard) => {
+      if (a.out !== undefined) a.out = await guard(resolve(dir, a.out), 'out');
+      return pm.renderPage(dir, a);
     },
   },
   {
@@ -318,8 +341,8 @@ function toolList(o: ServerOptions) {
   });
 }
 
-const INSTRUCTIONS = `PaperMatrix sorts the pages of a folder of PDFs into a grid: people (rows) x document types (columns), then exports ordered PDFs. Files stay on this machine; page text you read is sent to your model.
-Typical flow: open -> set_people and set_doc_types -> list(by="documents") -> text to read pages -> split mixed documents and label pages (or suggest_labels, then check its picks) -> check -> confirm only when the user has checked -> export.
+const INSTRUCTIONS = `PaperMatrix sorts the pages of a folder of PDFs into a grid: people (rows) x document types (columns), then exports ordered PDFs. Files stay on this machine (OCR and rendering run locally); page text and images you read are sent to your model.
+Typical flow: open -> set_people and set_doc_types -> list(by="documents") -> text to read pages (render_page to look at scans) -> split mixed documents and label pages (or suggest_labels, then check its picks) -> check -> confirm only when the user has checked -> export.
 Pages are "file.pdf#3"; documents are "d1". A document needs both an owner and a type to sit in a cell; anything unclear stays unsorted rather than guessed.`;
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };
@@ -341,7 +364,13 @@ export async function callTool(o: ServerOptions, name: string, args: unknown) {
     if (!isAbsolute(given) && !o.defaultDir) return err('bad_args', 'dir must be an absolute path.');
     const dir = await guard(resolve(o.defaultDir ?? '/', given), 'dir');
     delete a.dir;
-    return ok(await tool.run(dir, a, guard));
+    const result = await tool.run(dir, a, guard);
+    const reply = ok(result);
+    if (tool.image) {
+      const data = (await readFile((result as { file: string }).file)).toString('base64');
+      reply.content.unshift({ type: 'image', data, mimeType: 'image/png' } as never);
+    }
+    return reply;
   } catch (e) {
     if (e instanceof pm.PaperMatrixError) return err(e.code, e.message);
     const code = (e as NodeJS.ErrnoException).code;

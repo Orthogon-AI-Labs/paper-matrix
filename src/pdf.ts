@@ -57,8 +57,10 @@ export function findPrintedNumber(items: { str: string; y: number }[], height: n
   return null;
 }
 
-/** Read the text of every page. Fails on encrypted or broken files. */
-export async function readPdfText(bytes: Uint8Array, file: string): Promise<PageText[]> {
+type PdfDoc = Awaited<ReturnType<PdfJs['getDocument']>['promise']>;
+
+/** Open a PDF with pdfjs, run `fn`, and always free it. Fails on encrypted or broken files. */
+async function withPdf<T>(bytes: Uint8Array, file: string, fn: (doc: PdfDoc) => Promise<T>): Promise<T> {
   const lib = await pdfjs();
   const task = lib.getDocument({
     data: new Uint8Array(bytes), // pdfjs takes ownership of the buffer
@@ -78,6 +80,15 @@ export async function readPdfText(bytes: Uint8Array, file: string): Promise<Page
     fail('pdf_unreadable', `${file}: ${(e as Error).message}`);
   }
   try {
+    return await fn(doc);
+  } finally {
+    await task.destroy();
+  }
+}
+
+/** Read the text of every page. Fails on encrypted or broken files. */
+export function readPdfText(bytes: Uint8Array, file: string): Promise<PageText[]> {
+  return withPdf(bytes, file, async doc => {
     const out: PageText[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
@@ -94,10 +105,55 @@ export async function readPdfText(bytes: Uint8Array, file: string): Promise<Page
       page.cleanup();
     }
     return out;
-  } finally {
-    await task.destroy();
+  });
+}
+
+/** A canvas from @napi-rs/canvas, which pdfjs-dist installs as an optional dependency. */
+export interface Canvas {
+  width: number;
+  height: number;
+  getContext(kind: '2d'): any;
+  toBuffer(mime: 'image/png'): Buffer;
+}
+
+/** True when @napi-rs/canvas can be loaded, so pages can be rendered. */
+export function canRender(): boolean {
+  try {
+    createRequire(join(pdfjsDir, 'package.json'))('@napi-rs/canvas');
+    return true;
+  } catch {
+    return false;
   }
 }
+
+/**
+ * Render pages to canvases at `dpi`, one at a time; `fn` gets each canvas and a factory for scratch canvases.
+ * Pixel count is capped so a huge page cannot exhaust memory.
+ */
+export async function renderPages(
+  bytes: Uint8Array, file: string, indexes: number[], dpi: number,
+  fn: (index: number, canvas: Canvas, make: (w: number, h: number) => Canvas, dpi: number) => Promise<void>,
+): Promise<void> {
+  if (!canRender()) fail('render_unavailable', 'Rendering needs the @napi-rs/canvas package (installed with pdfjs-dist unless optional dependencies were left out). Run: npm install @napi-rs/canvas');
+  await withPdf(bytes, file, async doc => {
+    const factory = doc.canvasFactory as { create(w: number, h: number): { canvas: Canvas; context: any } };
+    const make = (w: number, h: number) => factory.create(w, h).canvas;
+    for (const i of indexes) {
+      if (i < 0 || i >= doc.numPages) fail('unknown_page', `${file} has no page ${i + 1}.`);
+      const page = await doc.getPage(i + 1);
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(dpi / 72, Math.sqrt(MAX_PIXELS / (base.width * base.height)));
+      const vp = page.getViewport({ scale });
+      const { canvas, context } = factory.create(Math.ceil(vp.width), Math.ceil(vp.height));
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: context, viewport: vp, canvas: canvas as any }).promise;
+      page.cleanup();
+      await fn(i, canvas, make, scale * 72);
+    }
+  });
+}
+const MAX_PIXELS = 12_000_000;
 
 /** Build one PDF from (source bytes, page index) pairs, in order. */
 export async function writePdf(parts: { bytes: Uint8Array; file: string; index: number }[]): Promise<Uint8Array> {
