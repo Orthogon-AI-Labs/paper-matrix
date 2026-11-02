@@ -6,8 +6,21 @@ Built for agents first: one TypeScript core with two front ends, an MCP server a
 
 ## Privacy
 
-- Your files stay on your machine. PaperMatrix makes no network calls; the test suite blocks the network to prove it.
-- **But anything an agent reads goes to that agent's model.** If an AI agent reads page text (the `text` tool or `papermatrix text`), that text is sent to whatever model the agent uses. Choose your agent with that in mind.
+- Your files stay on your machine. PaperMatrix makes no network calls, including for OCR and rendering; the test suite blocks the network to prove it.
+- **But anything an agent reads goes to that agent's model.** If an AI agent reads page text (the `text` tool or `papermatrix text`) or looks at a page (`render_page`), that text or image is sent to whatever model the agent uses. Choose your agent with that in mind.
+
+## Scanned pages
+
+Most real paperwork is scans and phone photos with no text layer. Two things help:
+
+- **Rendering** (`render-page`, MCP `render_page`) draws a page as a PNG, so you or a vision-capable agent can look at it. It uses `@napi-rs/canvas`, which `pdfjs-dist` already installs as an optional dependency.
+- **OCR** reads image-only pages on your machine, so `text` and `suggest-labels` work on scans. It is optional (about 56 MB, WebAssembly, no platform binaries):
+
+  ```bash
+  npm install papermatrix tesseract.js-core@7 @tesseract.js-data/eng@1
+  ```
+
+  OCR runs when a folder is opened and when an unread scan is first read; results are cached in `.papermatrix-ocr.json`. Each OCR line comes back marked with its confidence, e.g. `[ocr 0.93] Account holder: Ana Ruiz`. Sideways and upside-down scans are detected and turned upright. Language data is read from the installed package, never downloaded. `PAPERMATRIX_OCR=off` turns OCR off. English only for now.
 
 ## Quick start
 
@@ -32,7 +45,7 @@ Add `--json` to any command for machine-readable output (`{"ok":true,"result":..
 
 ## Use with agents (MCP)
 
-`papermatrix mcp` runs an MCP server over stdio. It has one tool per operation (`open`, `set_people`, `set_doc_types`, `list`, `text`, `suggest_labels`, `label`, `confirm`, `split`, `join`, `move`, `reorder`, `order_by_page_number`, `exclude`, `restore`, `check`, `export`, `undo`).
+`papermatrix mcp` runs an MCP server over stdio. It has one tool per operation (`open`, `set_people`, `set_doc_types`, `list`, `text`, `render_page`, `suggest_labels`, `label`, `confirm`, `split`, `join`, `move`, `reorder`, `order_by_page_number`, `exclude`, `restore`, `check`, `export`, `undo`). `render_page` returns the page as an image the agent can see.
 
 - `--root <folder>` (repeatable): the only folders the tools may touch. Paths outside them, including through symlinks, are refused.
 - `--dir <folder>`: the default workspace, so calls can leave out `dir`. If you give no `--root`, `--dir` is the root.
@@ -42,6 +55,8 @@ Add `--json` to any command for machine-readable output (`{"ok":true,"result":..
 
 ```bash
 claude mcp add papermatrix -- npx -y papermatrix mcp --root ~/Documents/applications
+# with OCR for scans:
+claude mcp add papermatrix -- npx -y -p papermatrix -p tesseract.js-core@7 -p @tesseract.js-data/eng@1 papermatrix mcp --root ~/Documents/applications
 ```
 
 **Claude Desktop** (`claude_desktop_config.json`), and any other MCP client that starts stdio servers:
@@ -59,7 +74,7 @@ claude mcp add papermatrix -- npx -y papermatrix mcp --root ~/Documents/applicat
 
 Until it is on npm, use `"command": "node"` with `"args": ["/path/to/papermatrix/dist/cli.js", "mcp", "--root", "..."]` after `pnpm build`.
 
-**Privacy:** the server makes no network calls and never moves your files. But page text that your agent reads (the `text` tool) is sent to the agent's model provider, like anything else you show that agent.
+**Privacy:** the server makes no network calls and never moves your files; OCR and rendering run locally. But page text and page images that your agent reads (`text`, `render_page`) are sent to the agent's model provider, like anything else you show that agent.
 
 ## How it works
 
@@ -70,7 +85,7 @@ Until it is on npm, use `"command": "node"` with `"args": ["/path/to/papermatrix
 - Export order: people in list order, then document types in list order, then documents in order. Unsorted documents and excluded pages are left out. Export refuses unconfirmed suggestions unless `--allow-suggested`, and refuses if a source file changed since it was opened.
 - `undo` steps back one change (last 50 kept).
 
-Not yet: rendering pages to images, and the website.
+Not yet: OCR languages other than English, and the website.
 
 ## Develop
 

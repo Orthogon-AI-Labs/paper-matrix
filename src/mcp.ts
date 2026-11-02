@@ -343,7 +343,8 @@ function toolList(o: ServerOptions) {
 
 const INSTRUCTIONS = `PaperMatrix sorts the pages of a folder of PDFs into a grid: people (rows) x document types (columns), then exports ordered PDFs. Files stay on this machine (OCR and rendering run locally); page text and images you read are sent to your model.
 Typical flow: open -> set_people and set_doc_types -> list(by="documents") -> text to read pages (render_page to look at scans) -> split mixed documents and label pages (or suggest_labels, then check its picks) -> check -> confirm only when the user has checked -> export.
-Pages are "file.pdf#3"; documents are "d1". A document needs both an owner and a type to sit in a cell; anything unclear stays unsorted rather than guessed.`;
+Pages are "file.pdf#3"; documents are "d1". A document needs both an owner and a type to sit in a cell; anything unclear stays unsorted rather than guessed.
+Pages with no name on them (a statement's page 2, a pay stub's continuation, a tax return's second page) belong to the document they continue: look at the neighbouring pages for the same header and page numbering. Scans are often out of order, so a continuation can come just before its first page. When two people have look-alike documents, keep each continuation with the nearest matching first page.`;
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };
 
