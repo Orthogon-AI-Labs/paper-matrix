@@ -107,7 +107,7 @@ Last run (2026-11-02, hard set). Held-out: 10 cases (434 pages), 2 runs per case
 | claude-sonnet-5-5 | 100% / 0% / 0% (10 runs) | 99.5% / 0% / 0.5% (20 runs) | $0.11 |
 | claude-haiku-5-5 | 99.2% / 0% / 0.8% (30 runs) | 94.5% / 0% / 5.5% (20 runs) | $0.01 |
 
-**Which model:** any of the three works. Haiku costs about a tenth of Sonnet and put no page in the wrong cell, but it leaves more pages unsorted (5.5% on held-out), mostly unnamed continuation pages such as a statement's page 2 scanned before page 1. Check the Unsorted column with `check` after a Haiku run, or use Sonnet if you want fewer pages left to sort by hand.
+**Which model:** any of the three works. Haiku costs about a tenth of Sonnet and put no page in the wrong cell, but it leaves more pages unsorted (5.5% on held-out), mostly unnamed continuation pages such as a statement's page 2 scanned before page 1. After a Haiku run, look at the unsorted pages (`list`), or use Sonnet if you want fewer pages left to sort by hand.
 
 The free local rules alone (`suggest_labels` with OCR) placed 19% right and 12% wrong on held-out. OCR bench: 0.4% character error rate, 29 of 30 names read exactly, about 1.8 s per page.
 
