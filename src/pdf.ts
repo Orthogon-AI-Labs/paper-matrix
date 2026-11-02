@@ -108,7 +108,7 @@ export function readPdfText(bytes: Uint8Array, file: string): Promise<PageText[]
   });
 }
 
-/** A canvas from @napi-rs/canvas, which pdfjs-dist installs as an optional dependency. */
+/** A canvas from @napi-rs/canvas (a dependency of papermatrix, and an optional one of pdfjs-dist). */
 export interface Canvas {
   width: number;
   height: number;
@@ -134,7 +134,7 @@ export async function renderPages(
   bytes: Uint8Array, file: string, indexes: number[], dpi: number,
   fn: (index: number, canvas: Canvas, make: (w: number, h: number) => Canvas, dpi: number) => Promise<void>,
 ): Promise<void> {
-  if (!canRender()) fail('render_unavailable', 'Rendering needs the @napi-rs/canvas package (installed with pdfjs-dist unless optional dependencies were left out). Run: npm install @napi-rs/canvas');
+  if (!canRender()) fail('render_unavailable', 'Rendering needs the @napi-rs/canvas package (installed with papermatrix; its platform binary may be missing). Run: npm install @napi-rs/canvas');
   await withPdf(bytes, file, async doc => {
     const factory = doc.canvasFactory as { create(w: number, h: number): { canvas: Canvas; context: any } };
     const make = (w: number, h: number) => factory.create(w, h).canvas;

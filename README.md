@@ -14,14 +14,8 @@ Built for agents first: one TypeScript core with two front ends, an MCP server a
 
 Most real paperwork is scans and phone photos with no text layer. Two things help:
 
-- **Rendering** (`render-page`, MCP `render_page` with `--images`) draws a page as a PNG, so you or a vision-capable agent can look at it. It uses `@napi-rs/canvas`, which `pdfjs-dist` already installs as an optional dependency.
-- **OCR** reads image-only pages on your machine, so `text` and `suggest-labels` work on scans. It is optional (about 56 MB, WebAssembly, no platform binaries):
-
-  ```bash
-  npm install papermatrix tesseract.js-core@7 @tesseract.js-data/eng@1
-  ```
-
-  OCR runs when a folder is opened and when an unread scan is first read; results are cached in `.papermatrix-ocr.json`. Each OCR line comes back marked with its confidence, e.g. `[ocr 0.93] Account holder: Ana Ruiz`. Sideways and upside-down scans are detected and turned upright. Language data is read from the installed package, never downloaded. `PAPERMATRIX_OCR=off` turns OCR off. English only for now.
+- **Rendering** (`render-page`, MCP `render_page` with `--images`) draws a page as a PNG, so you or a vision-capable agent can look at it. It uses `@napi-rs/canvas`.
+- **OCR** reads image-only pages on your machine, so `text` and `suggest-labels` work on scans. It is included: Tesseract compiled to WebAssembly, with English data (about 56 MB of the install, no platform binaries). OCR runs when a folder is opened and when an unread scan is first read; results are cached in `.papermatrix-ocr.json`. Each OCR line comes back marked with its confidence, e.g. `[ocr 0.93] Account holder: Ana Ruiz`. Sideways and upside-down scans are detected and turned upright. Language data is read from the installed package, never downloaded. `PAPERMATRIX_OCR=off` turns OCR off. English only for now.
 
 ## Quick start
 
@@ -57,8 +51,7 @@ Add `--json` to any command for machine-readable output (`{"ok":true,"result":..
 
 ```bash
 claude mcp add papermatrix -- npx -y papermatrix mcp --root ~/Documents/applications
-# with OCR for scans:
-claude mcp add papermatrix -- npx -y -p papermatrix -p tesseract.js-core@7 -p @tesseract.js-data/eng@1 papermatrix mcp --root ~/Documents/applications
+# add --images after mcp to let the agent see page pictures
 ```
 
 **Claude Desktop** (`claude_desktop_config.json`), and any other MCP client that starts stdio servers:

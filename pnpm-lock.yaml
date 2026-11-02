@@ -8,25 +8,25 @@ importers:
 
   .:
     dependencies:
-      pdf-lib:
-        specifier: 1.17.1
-        version: 1.17.1
-      pdfjs-dist:
-        specifier: 6.4.299
-        version: 6.4.299
-    devDependencies:
       '@napi-rs/canvas':
         specifier: 1.0.13
         version: 1.0.13
       '@tesseract.js-data/eng':
         specifier: 1.0.0
         version: 1.0.0
-      '@types/node':
-        specifier: 24.19.2
-        version: 24.19.2
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
+      pdfjs-dist:
+        specifier: 6.4.299
+        version: 6.4.299
       tesseract.js-core:
         specifier: 7.0.0
         version: 7.0.0
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
       typescript:
         specifier: 7.0.2
         version: 7.0.2

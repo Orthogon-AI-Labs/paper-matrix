@@ -446,8 +446,8 @@ function ocrMissingNote(): string | undefined {
   if (!canRender()) return 'Scanned page: rendering is not installed (npm install @napi-rs/canvas), so OCR cannot run.';
   if (!ocrAvailable()) {
     return process.env.PAPERMATRIX_OCR === 'off'
-      ? 'Scanned page: OCR is turned off (PAPERMATRIX_OCR=off). Use render_page to look at it.'
-      : 'Scanned page: OCR is not installed (npm install tesseract.js-core@7 @tesseract.js-data/eng@1). Use render_page to look at it.';
+      ? 'Scanned page: OCR is turned off (PAPERMATRIX_OCR=off). Look at it with render-page.'
+      : 'Scanned page: the OCR packages are missing (npm install tesseract.js-core@7 @tesseract.js-data/eng@1). Look at it with render-page.';
   }
   return undefined;
 }

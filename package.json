@@ -9,14 +9,14 @@
     "node": ">=24"
   },
   "dependencies": {
-    "pdf-lib": "1.17.1",
-    "pdfjs-dist": "6.4.299"
-  },
-  "devDependencies": {
     "@napi-rs/canvas": "1.0.13",
     "@tesseract.js-data/eng": "1.0.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.4.299",
+    "tesseract.js-core": "7.0.0"
+  },
+  "devDependencies": {
     "@types/node": "24.19.2",
-    "tesseract.js-core": "7.0.0",
     "typescript": "7.0.2"
   },
   "bin": {
@@ -42,17 +42,5 @@
     "prepack": "tsc -p tsconfig.build.json",
     "eval:agent": "node eval/run.ts",
     "bench:ocr": "node --import ./test/no-network.ts eval/ocr-bench.ts"
-  },
-  "peerDependencies": {
-    "tesseract.js-core": "^7.0.0",
-    "@tesseract.js-data/eng": "^1.0.0"
-  },
-  "peerDependenciesMeta": {
-    "tesseract.js-core": {
-      "optional": true
-    },
-    "@tesseract.js-data/eng": {
-      "optional": true
-    }
   }
 }

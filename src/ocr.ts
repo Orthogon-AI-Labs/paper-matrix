@@ -1,5 +1,5 @@
 // OCR for pages with no text layer, run on this machine: the Tesseract WASM build (tesseract.js-core) with English
-// data from @tesseract.js-data/eng. Both are optional peer dependencies. Language data is read from disk; nothing is fetched.
+// data from @tesseract.js-data/eng. Both are dependencies of papermatrix. Language data is read from disk; nothing is fetched.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -53,7 +53,7 @@ interface Engine {
 let engine: Promise<Engine> | undefined;
 
 function load(): Promise<Engine> {
-  if (!ocrAvailable()) fail('ocr_unavailable', `OCR is off or not installed. To read scanned pages on this machine: ${INSTALL}`);
+  if (!ocrAvailable()) fail('ocr_unavailable', `OCR is off or its packages are missing. To read scanned pages on this machine: ${INSTALL}`);
   engine ??= (async () => {
     const core = dirname(req.resolve('tesseract.js-core/package.json'));
     const data = gunzipSync(readFileSync(join(dirname(req.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int', 'eng.traineddata.gz')));
