@@ -24,7 +24,7 @@ export interface OcrPage {
 /** Render resolution for OCR. */
 export const OCR_DPI = 300;
 /** Bump when the pipeline changes, so cached results are redone. */
-export const OCR_ENGINE = 'tesseract-wasm-7/eng-4.0.0-best-int/prep-4';
+export const OCR_ENGINE = 'tesseract-wasm-7/eng-4.0.0-best-int/prep-4/footer-1';
 const INSTALL = 'npm install tesseract.js-core@7 @tesseract.js-data/eng@1';
 // Tuned on a separate bench of synthetic scans, not on the agent-test sets. A light blur removes speckle; dividing by a
 // heavily blurred copy evens out shadows and paper colour (flat-field correction); Tesseract then binarizes with
@@ -139,39 +139,112 @@ function prepare(src: Canvas, make: (w: number, h: number) => Canvas, rotation: 
   return out;
 }
 
-function recognize(e: Engine, img: Canvas, dpi: number, rotation: OcrPage['rotation']): OcrPage & { words: number; score: number } {
-  e.M.FS.writeFile('/input', img.toBuffer('image/png'));
-  e.api.SetImageFile(1, 0);
-  e.api.Recognize(null);
-  // TSV columns: level page block par line word left top width height conf text. Level 4 = line, 5 = word.
-  const lines = new Map<string, { words: string[]; confs: number[]; top: number; height: number }>();
-  let score = 0;
-  for (const row of String(e.api.GetTSVText(0)).split('\n')) {
+interface TsvLine { words: string[]; confs: number[]; top: number; height: number }
+
+/** Lines from Tesseract's TSV. Columns: level page block par line word left top width height conf text; 4 = line, 5 = word. */
+function tsvLines(tsv: string, onWord?: (text: string, conf: number) => void): TsvLine[] {
+  const lines = new Map<string, TsvLine>();
+  for (const row of tsv.split('\n')) {
     const c = row.split('\t');
     if (c.length < 12) continue;
     const key = `${c[2]}.${c[3]}.${c[4]}`;
     if (c[0] === '4') lines.set(key, { words: [], confs: [], top: Number(c[7]), height: Number(c[9]) });
     else if (c[0] === '5' && c[11]!.trim()) {
-      const l = lines.get(key);
+      const l = lines.get(key), conf = Math.max(0, Number(c[10])) / 100;
       l?.words.push(c[11]!.trim());
-      l?.confs.push(Math.max(0, Number(c[10])) / 100);
-      // Score real words only: a page read at the wrong angle yields a few junk marks with middling confidence.
-      if (/\p{L}{2,}/u.test(c[11]!)) score += Math.max(0, Number(c[10])) / 100;
+      l?.confs.push(conf);
+      onWord?.(c[11]!, conf);
     }
   }
+  return [...lines.values()].filter(l => l.words.length);
+}
+
+type Item = { str: string; y: number };
+
+function recognize(e: Engine, img: Canvas, dpi: number, rotation: OcrPage['rotation']) {
+  e.M.FS.writeFile('/input', img.toBuffer('image/png'));
+  e.api.SetImageFile(1, 0);
+  e.api.Recognize(null);
+  let score = 0;
+  // Score real words only: a page read at the wrong angle yields a few junk marks with middling confidence.
+  const out = tsvLines(String(e.api.GetTSVText(0)), (text, conf) => { if (/\p{L}{2,}/u.test(text)) score += conf; });
   e.api.Clear();
-  const out = [...lines.values()].filter(l => l.words.length);
   const confs = out.flatMap(l => l.confs);
   const pt = 72 / dpi;
-  const items = out.map(l => ({ str: l.words.join(' '), y: (img.height - l.top - l.height) * pt }));
   return {
     lines: out.map(l => ({ text: l.words.join(' '), confidence: round(l.confs.reduce((a, b) => a + b, 0) / l.confs.length) })),
     confidence: confs.length ? round(confs.reduce((a, b) => a + b, 0) / confs.length) : 0,
     rotation,
-    printedNumber: findPrintedNumber(items, img.height * pt),
     words: confs.length,
     score,
+    img,
+    items: out.map(l => ({ str: l.words.join(' '), y: (img.height - l.top - l.height) * pt })) as Item[],
   };
+}
+
+// Page numbers are small, and running-text OCR misreads them: "1/2" as "172" or "12", "2 of 2" as "20f2".
+const NUMBER_CHARS = '0123456789/-Pagepgof. ';
+const MARGIN = 0.12;
+
+/** "20f2", "10of2", "Page20!3": "of" read as 0f/0t/!, spaces lost. Rewritten as "i of n", keeping i <= n. Stray marks
+ * at either end ("4.", "of 4§") are dropped. */
+function fixOf(str: string): string {
+  str = str.trim().replace(/^[^\p{L}\p{N}-]+|[^\p{L}\p{N}-]+$/gu, '');
+  const m = /^((?:page|pg\.?|p\.)?)(\d{1,4}?)(0?)[0oO][fFt!](\d{1,4})$/i.exec(str.replace(/\s+/g, ''));
+  if (!m) return str;
+  const n = Number(m[4]), long = Number(m[2]! + m[3]!), short = Number(m[2]);
+  const i = m[3] && long <= n ? long : short;
+  return i >= 1 && i <= n ? `${m[1] ? 'Page ' : ''}${i} of ${n}` : str;
+}
+
+const BARE = /^[-–—]?\s*(\d+)\s*[-–—]?$/;
+
+/** The page number in these lines, by strength: from "Page i" or "i of n"; from a lone digit; from any bare number
+ * (OCR makes "12" out of "1/2"). Page 0 does not exist, so it counts as nothing. */
+function readNumber(items: Item[], height: number) {
+  const fixed = items.map(i => ({ ...i, str: fixOf(i.str) }));
+  const find = (keep: (s: string) => boolean) => {
+    const n = findPrintedNumber(fixed.filter(i => keep(i.str.trim())), height);
+    return n !== null && n >= 1 ? n : null;
+  };
+  return { worded: find(s => !BARE.test(s)), digit: find(s => BARE.exec(s)?.[1]?.length === 1), any: find(() => true) };
+}
+
+/**
+ * Two reads of the margins: the full-page OCR, and an enlarged re-read limited to the characters page numbers use. The
+ * re-read is better at "1/2" and "of", but turns specks into digits. So: a worded number ("Page i", "i of n") from either
+ * read wins, the full-page read first; a lone digit needs the full-page read; a bare longer number needs both reads.
+ * A missing number is better than a wrong one: ordering and matching pages trust it. Tuned on the OCR bench.
+ */
+function marginNumber(e: Engine, img: Canvas, make: (w: number, h: number) => Canvas, dpi: number, main: Item[]): number | null {
+  const band = Math.round(img.height * MARGIN), pt = 72 / dpi, height = img.height * pt, k = 2;
+  const m = readNumber(main, height);
+  // A worded number read in running text was never wrong on the bench; skip the re-read (it costs about a second).
+  if (m.worded !== null) return m.worded;
+  const psm = e.api.GetPageSegMode();
+  e.api.SetVariable('tessedit_char_whitelist', NUMBER_CHARS);
+  e.api.SetPageSegMode(6); // a block of text
+  const items: Item[] = [];
+  try {
+    for (const top of [img.height - band, 0]) {
+      const c = make(img.width * k, band * k);
+      c.getContext('2d').drawImage(img, 0, top, img.width, band, 0, 0, img.width * k, band * k);
+      e.M.FS.writeFile('/input', c.toBuffer('image/png'));
+      e.api.SetImageFile(1, 0);
+      e.api.Recognize(null);
+      for (const l of tsvLines(String(e.api.GetTSVText(0)))) {
+        items.push({ str: l.words.join(' '), y: (img.height - top - (l.top + l.height) / k) * pt });
+      }
+    }
+  } finally {
+    e.api.SetVariable('tessedit_char_whitelist', '');
+    e.api.SetPageSegMode(psm);
+    e.api.Clear();
+  }
+  const b = readNumber(items, height);
+  if (b.worded !== null) return b.worded;
+  if (m.digit !== null) return b.digit === null || b.digit === m.digit ? m.digit : null;
+  return b.any !== null && b.any === m.any ? b.any : null;
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -194,6 +267,6 @@ export async function ocrPage(src: Canvas, make: (w: number, h: number) => Canva
   run(first, false);
   if (best!.words > 0 && best!.confidence < 0.8) run([best!.rotation], true);
   if (best!.words > 0 && best!.confidence < 0.5) run(([0, 90, 180, 270] as const).filter(r => !first.includes(r)), false);
-  const { words: _w, score: _s, ...page } = best!;
-  return page;
+  const { words: _w, score: _s, img, items, ...page } = best!;
+  return { ...page, printedNumber: marginNumber(e, img, make, dpi, items) };
 }

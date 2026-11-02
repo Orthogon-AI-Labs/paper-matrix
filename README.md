@@ -110,6 +110,6 @@ Last run (2026-11-02, hard set). Held-out: 10 cases (434 pages), 2 runs per case
 
 **Which model:** we recommend a Haiku-class model. Haiku costs about a tenth of Sonnet, and no model put a page in the wrong cell. Haiku does leave more pages unsorted (4–6% on held-out), mostly unnamed continuation pages such as a statement's page 2 scanned before page 1. After a run, look at the unsorted pages (`list`) and sort those yourself, or use a larger model to leave fewer. Turning page images on helped Sonnet (97.2% to 99.5% right) but not Haiku.
 
-The free local rules alone (`suggest_labels` with OCR) placed 19% right and 12% wrong on held-out. OCR bench: 0.4% character error rate, 29 of 30 names read exactly, about 1.8 s per page.
+The free local rules alone (`suggest_labels` with OCR) placed 19% right and 12% wrong on held-out. OCR bench (`pnpm bench:ocr`, 30 pages, varied footers): 0.8% character error rate, 29 of 30 names read exactly, page numbers 29 right / 0 wrong / 1 not found, about 1.9 s per page. On the agent test's 180 held-out scanned pages, printed page numbers are 156 right / 2 wrong / 22 not found (before the margin re-read: 147 / 11 / 22). Numbers the reads disagree on are left blank rather than guessed.
 
 MIT licence.

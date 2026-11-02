@@ -98,6 +98,25 @@ describe('scanned pages', () => {
   });
 });
 
+describe('page numbers on scans', () => {
+  let dir: string, done: () => Promise<void>;
+  before(async () => ({ dir, done } = await tempDir()));
+  after(() => done());
+
+  // Footers the full-page OCR misread before: "1/2" as 172, "4/4" as 44, "2 of 2" as "20f2" (pages from the OCR bench).
+  test('footers like "1/2" and "2 of 2" are read from the margin, never run together', async () => {
+    await makeScanPdf(join(dir, 'footers.pdf'), [
+      { capture: 'noisy', seed: 70002, footer: '1/2', lines: ['Northwind Logistics', 'Earnings Statement', 'Employee: Maya R. Okafor', 'Pay period: 2026-08-01 to 2026-08-15', 'Gross pay 4,312.55', 'Net pay 3,120.08'] },
+      { capture: 'blur', seed: 70043, footer: '4/4', lines: ['Form W-2 Wage and Tax Statement 2025', "Employee's name: Grace L. Haddad", 'Employer: Lumen Software Ltd', 'Wages, tips 82,400.00'] },
+      { capture: 'flatbed', seed: 70041, footer: '2 of 2', lines: ['Form W-2 Wage and Tax Statement 2025', "Employee's name: Grace L. Haddad", 'Employer: Lumen Software Ltd', 'Wages, tips 82,400.00'] },
+    ]);
+    await pm.open(dir);
+    const [a, b, c] = (await pm.load(dir))!.pages.map(p => p.printedNumber);
+    assert.deepEqual([a, c], [1, 2]);
+    assert.ok(b === 4 || b === null, `4/4 read as ${b}: better no number than a wrong one`);
+  });
+});
+
 describe('scanned pages over MCP', () => {
   let root: string, done: () => Promise<void>, c: Client;
   before(async () => {

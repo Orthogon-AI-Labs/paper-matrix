@@ -1,5 +1,6 @@
 // OCR bench: scan-like pages from test/scan.ts (every image capture x 5 texts), read by the shipped pipeline.
-// Reports character error rate, names read exactly, and time per page. Seeds 70001+ are used by nothing else.
+// Reports character error rate, names read exactly, printed page numbers read right / wrong / not found, and time per
+// page. Seeds 70001+ are used by nothing else; BENCH_SEED=71001 gives a fresh set to check changes tuned on the default.
 //   pnpm bench:ocr
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,7 +18,14 @@ const TEXTS = [
 ];
 const NAMES = ['Maya R. Okafor', 'Tessa Eklund', 'VARGA, SAMIR', 'Grace L. Haddad', 'Pablo Castillo'];
 const captures = CAPTURES.filter(c => c !== 'text');
-const pages = TEXTS.flatMap((lines, t) => captures.map((capture, k) => ({ lines, footer: 'Page 1 of 1', capture, seed: 70001 + t * 10 + k, t })));
+// Footer styles seen on statements and stubs, and no footer (a number found there is invented); i of n varies with the seed.
+const FOOTERS = [(i: number, n: number) => `Page ${i} of ${n}`, (i: number, n: number) => `${i}/${n}`, (i: number) => `- ${i} -`,
+  (i: number) => `${i}`, (i: number, n: number) => `${i} of ${n}`, () => undefined];
+const pages = TEXTS.flatMap((lines, t) => captures.map((capture, k) => {
+  const seed = Number(process.env.BENCH_SEED ?? 70001) + t * 10 + k, n = 2 + (seed % 3), i = 1 + (seed % n);
+  const footer = FOOTERS[(t + k) % FOOTERS.length]!(i, n);
+  return { lines, footer, number: footer === undefined ? null : i, capture, seed, t };
+}));
 
 function lev(a: string, b: string): number {
   const d = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -37,23 +45,26 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 const dir = await mkdtemp(join(tmpdir(), 'papermatrix-ocr-bench-'));
 try {
   await makeScanPdf(join(dir, 'bench.pdf'), pages);
-  const rows: Record<string, { cer: number; name: boolean; ms: number; conf: number }[]> = {};
+  const rows: Record<string, { cer: number; name: boolean; ms: number; conf: number; num: 'right' | 'wrong' | 'none' }[]> = {};
   await renderPages(await readFile(join(dir, 'bench.pdf')), 'bench.pdf', pages.map((_, i) => i), OCR_DPI, async (i, c, make, dpi) => {
     const t0 = performance.now();
     const r = await ocrPage(c, make, dpi);
-    const p = pages[i]!, got = norm(r.lines.map(l => l.text).join(' ')), want = norm([...p.lines, p.footer].join(' '));
+    const p = pages[i]!, got = norm(r.lines.map(l => l.text).join(' ')), want = norm([...p.lines, p.footer ?? ''].join(' '));
     if (process.env.BENCH_DEBUG && p.capture === process.env.BENCH_DEBUG) console.log(p.seed, r.rotation, r.confidence, JSON.stringify(got.slice(0, 90)));
+    if (process.env.BENCH_DEBUG === 'numbers' && r.printedNumber !== p.number) console.log(p.seed, p.capture, JSON.stringify(p.footer), '->', r.printedNumber, JSON.stringify(r.lines.at(-1)?.text));
     (rows[p.capture] ??= []).push({
       cer: Math.min(1, lev(got, want) / want.length), name: got.includes(norm(NAMES[p.t]!)), ms: performance.now() - t0, conf: r.confidence,
+      num: r.printedNumber === p.number ? 'right' : r.printedNumber === null ? 'none' : 'wrong',
     });
   });
   const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const nums = (rs: { num: string }[]) => `numbers ${['right', 'wrong', 'none'].map(k => rs.filter(r => r.num === k).length).join('/')}`;
   for (const [cap, rs] of Object.entries(rows)) {
     console.log(`${cap.padEnd(9)} CER ${(avg(rs.map(r => r.cer)) * 100).toFixed(1)}%  names ${rs.filter(r => r.name).length}/${rs.length}`
-      + `  conf ${avg(rs.map(r => r.conf)).toFixed(2)}  ${avg(rs.map(r => r.ms)).toFixed(0)} ms/page`);
+      + `  ${nums(rs)}  conf ${avg(rs.map(r => r.conf)).toFixed(2)}  ${avg(rs.map(r => r.ms)).toFixed(0)} ms/page`);
   }
   const all = Object.values(rows).flat();
-  console.log(`all       CER ${(avg(all.map(r => r.cer)) * 100).toFixed(1)}%  names ${all.filter(r => r.name).length}/${all.length}  ${avg(all.map(r => r.ms)).toFixed(0)} ms/page`);
+  console.log(`all       CER ${(avg(all.map(r => r.cer)) * 100).toFixed(1)}%  names ${all.filter(r => r.name).length}/${all.length}  ${nums(all)} (right/wrong/none)  ${avg(all.map(r => r.ms)).toFixed(0)} ms/page`);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }
