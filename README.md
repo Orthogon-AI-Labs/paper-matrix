@@ -71,7 +71,7 @@ Until it is on npm, use `"command": "node"` with `"args": ["/path/to/papermatrix
 
 **Privacy:** the server makes no network calls and never moves your files; OCR and rendering run locally. But page text your agent reads (`text`) is sent to the agent's model provider, and so are page images if you started the server with `--images`.
 
-**Which model:** a small, cheap model is enough. We recommend a Haiku-class model (results below); larger models leave fewer pages unsorted. Any MCP client works, including ones that run a model on your own machine, though we have not tested local models.
+**Which agent:** your choice. PaperMatrix is a tool; any MCP client works, including ones that run a model on your own machine (not yet tested). In our tests even small, cheap models did well (results below).
 
 ## How it works
 
@@ -108,7 +108,7 @@ Last run (2026-11-02, hard set). Held-out: 10 cases (434 pages), 2 runs per case
 
 `--images off` is the default for both the server and `pnpm eval:agent`; pass `--images on` to repeat the image runs. Opus was not rerun with images off. The Haiku images-off row was rerun after the page-number fix; before it, the same row was 99.1% (dev) and 96.1% (held-out), a gap within run-to-run spread (one held-out case ranged 84–100% across its two runs). Other rows predate the fix.
 
-**Which model:** we recommend a Haiku-class model. Haiku costs about a tenth of Sonnet, and no model put a page in the wrong cell. Haiku does leave more pages unsorted (4–6% on held-out), mostly unnamed continuation pages such as a statement's page 2 scanned before page 1. After a run, look at the unsorted pages (`list`) and sort those yourself, or use a larger model to leave fewer. Turning page images on helped Sonnet (97.2% to 99.5% right) but not Haiku.
+What we saw: no model put a page in the wrong cell. Smaller models left more pages unsorted (Haiku 4–6% on held-out, at about a tenth of Sonnet's cost), mostly unnamed continuation pages such as a statement's page 2 scanned before page 1. Whatever agent you use, look at the unsorted pages after a run (`list`) and sort those yourself. Turning page images on helped Sonnet (97.2% to 99.5% right) but not Haiku.
 
 The free local rules alone (`suggest_labels` with OCR) placed 19% right and 12% wrong on held-out. OCR bench (`pnpm bench:ocr`, 30 pages, varied footers): 0.8% character error rate, 29 of 30 names read exactly, page numbers 29 right / 0 wrong / 1 not found, about 1.9 s per page. On the agent test's 180 held-out scanned pages, printed page numbers are 156 right / 2 wrong / 22 not found (before the margin re-read: 147 / 11 / 22). Numbers the reads disagree on are left blank rather than guessed.
 
