@@ -1,6 +1,6 @@
 // Agent eval: the local `claude` CLI, headless, sorts generated cases through the PaperMatrix MCP server only.
 // Scores page placement (owner + type) against the generated truth: right, wrong, or left unsorted.
-//   pnpm eval:agent [--set hard|basic] --split dev --cases 3 --runs 1 [--model <id>] [--concurrency 3]
+//   pnpm eval:agent [--set hard|basic] --split dev --cases 3 --runs 1 [--model <id>] [--concurrency 3] [--timeout 20]
 // Held-out cases use separate seeds; for them only aggregate scores are printed.
 // "hard" cases are mostly scans (OCR) with lookalike types, joint documents and nameless pages; the harness opens the
 // folder and sets people and document types first, so the agent only sorts. "basic" is the milestone-2 set.
@@ -26,6 +26,8 @@ const { values: opt } = parseArgs({
     model: { type: 'string' },
     concurrency: { type: 'string', default: '3' },
     budget: { type: 'string', default: '3' },
+    // Minutes per agent run; local models (e.g. through Ollama) need longer.
+    timeout: { type: 'string', default: '20' },
     // Like the server: page images go to the model only with --images on. Results up to 2026-11-02 used on.
     images: { type: 'string', default: 'off' },
   },
@@ -33,6 +35,7 @@ const { values: opt } = parseArgs({
 if (opt.split !== 'dev' && opt.split !== 'heldout') throw new Error('--split must be dev or heldout');
 if (opt.images !== 'on' && opt.images !== 'off') throw new Error('--images must be on or off');
 const images = opt.images === 'on';
+if (!(Number(opt.timeout) > 0)) throw new Error('--timeout must be a positive number of minutes');
 if (opt.set !== 'hard' && opt.set !== 'basic') throw new Error('--set must be hard or basic');
 const heldout = opt.split === 'heldout';
 const hard = opt.set === 'hard';
@@ -79,7 +82,7 @@ function claude(dir: string, text: string): Promise<{ ok: boolean; json?: any; s
     ...(opt.model ? ['--model', opt.model] : []),
   ];
   return new Promise(res => {
-    const child = execFile('claude', args, { cwd: dir, timeout: 20 * 60_000, maxBuffer: 64 << 20 }, (err, stdout, stderr) => {
+    const child = execFile('claude', args, { cwd: dir, timeout: Number(opt.timeout) * 60_000, maxBuffer: 64 << 20 }, (err, stdout, stderr) => {
       try {
         res({ ok: !err, json: JSON.parse(stdout), stderr });
       } catch {
