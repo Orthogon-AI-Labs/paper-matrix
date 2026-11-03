@@ -9,8 +9,8 @@ import {
   type Doc, type DocType, type Label, type LabelSource, type Person, type State, type Workspace,
 } from './types.ts';
 import {
-  docOfPage, emptyWorkspace, findDocType, findPerson, getDoc, load, loadOrFail, mutate, newDoc, normalize, pageMap,
-  readSource, resolvePages, save, slug, workspacePath,
+  change, docOfPage, emptyWorkspace, findDocType, findPerson, getDoc, load, loadOrFail, mutate, newDoc, normalize, pageMap,
+  readSource, resolvePages, save, slug, withLock, workspacePath,
 } from './workspace.ts';
 
 // ---------- open ----------
@@ -79,6 +79,7 @@ export async function open(dir: string, a: { files?: string[] } = {}): Promise<O
   }
   const apply = (w: Workspace) => {
     for (const f of read) {
+      if (w.sources.some(s => s.file === f.file)) continue; // added by someone else while we read
       w.sources.push({ file: f.file, sha256: sha256(f.bytes), pageCount: f.pages.length });
       const ids = f.pages.map((p, i) => {
         const id = `${f.file}#${i + 1}`;
@@ -89,15 +90,22 @@ export async function open(dir: string, a: { files?: string[] } = {}): Promise<O
       added.push(f.file);
     }
   };
-  if (existing) await mutate(dir, 'open', apply, ws);
-  else {
-    apply(ws);
-    normalize(ws);
-    await save(dir, ws);
-  }
+  // Reading and OCR ran unlocked (they can be slow); apply them to the workspace as it is now.
+  const now = await withLock(dir, async () => {
+    const cur = await load(dir);
+    if (cur) {
+      await change(dir, 'open', apply, cur);
+      return cur;
+    }
+    const w = emptyWorkspace();
+    apply(w);
+    normalize(w);
+    await save(dir, w);
+    return w;
+  });
   return {
     workspace: workspacePath(dir), created: !existing, added, changed, missing,
-    sources: ws.sources.length, pages: ws.pages.length, documents: ws.documents.length, ...(scanned && { scanned }),
+    sources: now.sources.length, pages: now.pages.length, documents: now.documents.length, ...(scanned && { scanned }),
   };
 }
 
@@ -425,7 +433,7 @@ export async function suggestLabels(dir: string, a: { docs?: string[] } = {}) {
       if (Object.keys(s).length > 1) out.push(s);
     }
     return { suggestions: out };
-  }, ws);
+  });
 }
 
 // ---------- page text and scans ----------
@@ -750,12 +758,14 @@ export async function exportPdfs(dir: string, a: ExportArgs = {}) {
 // ---------- undo ----------
 
 export async function undo(dir: string) {
-  const ws = await loadOrFail(dir);
-  const last = ws.history.pop();
-  if (!last) fail('nothing_to_undo', 'Nothing to undo.');
-  Object.assign(ws, last.state);
-  await save(dir, ws);
-  return { undid: last.op, at: last.at, remaining: ws.history.length };
+  return withLock(dir, async () => {
+    const ws = await loadOrFail(dir);
+    const last = ws.history.pop();
+    if (!last) fail('nothing_to_undo', 'Nothing to undo.');
+    Object.assign(ws, last.state);
+    await save(dir, ws);
+    return { undid: last.op, at: last.at, remaining: ws.history.length };
+  });
 }
 
 /** Rendering pages to PNG needs a canvas package; it is left out of milestone 1. */

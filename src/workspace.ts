@@ -1,4 +1,5 @@
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { open as openFile, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assertValid, parseWorkspace } from './schema.ts';
 import { sha256 } from './pdf.ts';
@@ -67,12 +68,67 @@ export function normalize(ws: State): void {
   }
 }
 
+const LOCK_FILE = '.papermatrix.lock';
+const LOCK_WAIT_MS = 10_000;
+/** A lock older than this is from a process that hung or crashed mid-change. */
+const LOCK_STALE_MS = 60_000;
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
 /**
- * Run one change: load, apply, validate, record undo history, save.
+ * Hold the folder's lock while `fn` runs, so a person in the UI, an agent over MCP and the CLI never overwrite each
+ * other's changes: each change loads, edits and saves the workspace with nobody else in between.
+ */
+export async function withLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const path = join(dir, LOCK_FILE);
+  const mine = JSON.stringify({ pid: process.pid, at: Date.now(), id: randomBytes(8).toString('hex') });
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
+    try {
+      const f = await openFile(path, 'wx');
+      await f.writeFile(mine);
+      await f.close();
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    }
+    let holder: { pid?: number; at?: number } = {};
+    try {
+      holder = JSON.parse(await readFile(path, 'utf8'));
+    } catch {
+      // being written or just removed: try again
+    }
+    if (holder.pid && (!alive(holder.pid) || Date.now() - (holder.at ?? 0) > LOCK_STALE_MS)) {
+      await unlink(path).catch(() => {});
+      continue;
+    }
+    if (Date.now() > deadline) fail('busy', `Another change to ${dir} is in progress (${LOCK_FILE}). Try again.`);
+    await new Promise(r => setTimeout(r, wait + Math.random() * wait));
+  }
+  try {
+    return await fn();
+  } finally {
+    if ((await readFile(path, 'utf8').catch(() => '')) === mine) await unlink(path).catch(() => {});
+  }
+}
+
+/**
+ * Run one change under the folder's lock: load, apply, validate, record undo history, save.
  * If `fn` throws, nothing is written.
  */
-export async function mutate<T>(dir: string, op: string, fn: (ws: Workspace) => T | Promise<T>, ws?: Workspace): Promise<T> {
-  ws ??= await loadOrFail(dir);
+export async function mutate<T>(dir: string, op: string, fn: (ws: Workspace) => T | Promise<T>): Promise<T> {
+  return withLock(dir, async () => change(dir, op, fn, await loadOrFail(dir)));
+}
+
+/** mutate without taking the lock: the caller holds it and loaded `ws` under it. */
+export async function change<T>(dir: string, op: string, fn: (ws: Workspace) => T | Promise<T>, ws: Workspace): Promise<T> {
   const before = snapshot(ws);
   const result = await fn(ws);
   normalize(ws);
