@@ -71,7 +71,7 @@ Until it is on npm, use `"command": "node"` with `"args": ["/path/to/papermatrix
 
 **Privacy:** the server makes no network calls and never moves your files; OCR and rendering run locally. But page text your agent reads (`text`) is sent to the agent's model provider, and so are page images if you started the server with `--images`.
 
-**Which agent:** your choice; PaperMatrix is a tool and works with any MCP client. Open-source models are a good fit, and running one on your own machine keeps page text local too (we have not benchmarked them yet). If you want one low-cost hosted option, a Haiku-class model did well in our tests (results below).
+**Which agent:** your choice; PaperMatrix is a tool and works with any MCP client. Open-source models are a good fit, and running one on your own machine keeps page text local too (we have not benchmarked them yet). If you want one low-cost hosted option, a Haiku-class model did well in our tests (results below). For a fully local setup with Qwen in Ollama, see [docs/local-models.md](docs/local-models.md).
 
 ## How it works
 
