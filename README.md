@@ -101,6 +101,7 @@ Last run (2026-11-02, hard set). Held-out: 10 cases (434 pages), 2 runs per case
 | Model | Page images | Dev right / wrong / unsorted | Held-out right / wrong / unsorted | Cost per run |
 |---|---|---|---|---|
 | claude-haiku-5-5 | off (default) | 98.6% / 0% / 1.4% (10 runs) | 94.9% / 0% / 5.1% (20 runs) | $0.01 |
+| qwen3.5:27b (local, Ollama) | off (default) | 100% / 0% / 0% (1 run) | 98.2% / 0% / 1.8% (10 runs) | $0 (about 25 min per case on an M4 Max) |
 | claude-sonnet-5-5 | off (default) | 98.6% / 0% / 1.4% (10 runs) | 97.2% / 0% / 2.8% (20 runs) | $0.11 |
 | claude-opus-5-5 | on | 99.1% / 0% / 0.9% (10 runs) | 99.1% / 0% / 0.9% (20 runs) | $0.27 |
 | claude-sonnet-5-5 | on | 100% / 0% / 0% (10 runs) | 99.5% / 0% / 0.5% (20 runs) | $0.11 |

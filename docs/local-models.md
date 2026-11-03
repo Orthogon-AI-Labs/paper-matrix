@@ -22,14 +22,14 @@ These use the same hard test set as the README table: mostly scans, with joint a
 | Model | Cases | Right / wrong / unsorted | Time per case |
 |---|---|---|---|
 | `qwen3.5:27b`, reasoning off | 1 dev case (19 pages) | 19 / 0 / 0 | 20 min |
-| `qwen3.5:27b`, reasoning off | 10 held-out cases | _running_ | |
+| `qwen3.5:27b`, reasoning off | 10 held-out cases (217 pages) | **98.2% / 0% / 1.8%** (worst case 90.9%) | 13–50 min, median 24 |
 | `qwen3.5:27b`, reasoning on | 1 dev case | 4 / 0 / 15 (ran out of 20 min) | over 20 min |
 | `qwen3-coder:30b` | 1 dev case | 5 / 14 / 0 | 3.5 min |
-| Haiku-class model, hosted, for comparison | 10 dev cases | 98.6% / 0% / 1.4% | about 1.5 min |
+| Haiku-class model, hosted, for comparison | 10 held-out cases, 2 runs each | 94.9% / 0% / 5.1% | about 1.5 min |
 
 ## What we learned
 
-- A general 27B model sorted as well as a hosted model on this case, just more slowly. Run it while you do something else.
+- On unseen cases, the local 27B model sorted as well as hosted models: 98.2% right and none wrong, against 94.9% for Haiku and 97.2% for Sonnet. It ran once per case, so its figure is less certain than theirs. It is much slower, about 25 minutes per folder of about 20 pages: start it and do something else. (Held-out cases are never looked at while tuning PaperMatrix, so they show how it does on new paperwork.)
 - Turn reasoning off (`MAX_THINKING_TOKENS=0`). With reasoning on, the model wrote long reasoning on every step and was much slower without doing better.
 - Not every model suits the task. `qwen3-coder:30b` was fast but labelled whole files at once without splitting them, which put most pages in the wrong cell. Check a new model on a few files you know before trusting it.
 - Whatever the model, look at the unsorted pages after a run (`papermatrix list`) and confirm suggestions before exporting. Export refuses unconfirmed suggestions by default.
