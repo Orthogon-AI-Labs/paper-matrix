@@ -27,6 +27,19 @@ These use the same hard test set as the README table: mostly scans, with joint a
 | `qwen3-coder:30b` | 1 dev case | 5 / 14 / 0 | 3.5 min |
 | Haiku-class model, hosted, for comparison | 10 held-out cases, 2 runs each | 94.9% / 0% / 5.1% | about 1.5 min |
 
+## With and without PaperMatrix
+
+Same held-out cases and scorer. "Without" means the agent gets the PDFs and Claude Code's file tools, plus `pdftotext`, `pdftoppm`, `pdfinfo` and `ls`, and writes its answer to a file (`pnpm eval:agent --tool none`).
+
+| Agent | Right / wrong / unsorted | What reaches the model |
+|---|---|---|
+| Haiku, without PaperMatrix | 92.9% / 0% / 7.1% (20 runs) | every page image, sent to the provider |
+| Haiku, with PaperMatrix (text only) | 94.9% / 0% / 5.1% (20 runs) | OCR text only |
+| Local Qwen, with PaperMatrix | 98.2% / 0% / 1.8% (10 runs) | nothing leaves the machine |
+| Local Qwen, without PaperMatrix | no answer in 3 of 3 dev cases | |
+
+Hosted frontier models can sort these folders on their own. PaperMatrix's value for them is privacy: they get local OCR text, not page images. A local open-source model could not do the task without PaperMatrix in this setup. It turned pages into images and then each run ended with an error before writing an answer. That may be a limit of the Ollama route for images rather than of the model itself; we have not separated the two.
+
 ## What we learned
 
 - On unseen cases, the local 27B model sorted as well as hosted models: 98.2% right and none wrong, against 94.9% for Haiku and 97.2% for Sonnet. It ran once per case, so its figure is less certain than theirs. It is much slower, about 25 minutes per folder of about 20 pages: start it and do something else. (Held-out cases are never looked at while tuning PaperMatrix, so they show how it does on new paperwork.)

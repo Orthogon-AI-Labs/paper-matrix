@@ -1,11 +1,12 @@
 // Agent eval: the local `claude` CLI, headless, sorts generated cases through the PaperMatrix MCP server only.
 // Scores page placement (owner + type) against the generated truth: right, wrong, or left unsorted.
-//   pnpm eval:agent [--set hard|basic] --split dev --cases 3 --runs 1 [--model <id>] [--concurrency 3] [--timeout 20]
+//   pnpm eval:agent [--set hard|basic] --split dev --cases 3 --runs 1 [--model <id>] [--concurrency 3] [--timeout 20] [--tool papermatrix|none]
 // Held-out cases use separate seeds; for them only aggregate scores are printed.
 // "hard" cases are mostly scans (OCR) with lookalike types, joint documents and nameless pages; the harness opens the
 // folder and sets people and document types first, so the agent only sorts. "basic" is the milestone-2 set.
 import { execFile } from 'node:child_process';
-import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -28,6 +29,8 @@ const { values: opt } = parseArgs({
     budget: { type: 'string', default: '3' },
     // Minutes per agent run; local models (e.g. through Ollama) need longer.
     timeout: { type: 'string', default: '20' },
+    // none: no PaperMatrix; the agent gets the PDFs and Claude Code's file tools and writes answer.json (hard set only).
+    tool: { type: 'string', default: 'papermatrix' },
     // Like the server: page images go to the model only with --images on. Results up to 2026-11-02 used on.
     images: { type: 'string', default: 'off' },
   },
@@ -35,6 +38,9 @@ const { values: opt } = parseArgs({
 if (opt.split !== 'dev' && opt.split !== 'heldout') throw new Error('--split must be dev or heldout');
 if (opt.images !== 'on' && opt.images !== 'off') throw new Error('--images must be on or off');
 const images = opt.images === 'on';
+if (opt.tool !== 'papermatrix' && opt.tool !== 'none') throw new Error('--tool must be papermatrix or none');
+const noTool = opt.tool === 'none';
+if (noTool && opt.set !== 'hard') throw new Error('--tool none needs --set hard');
 if (!(Number(opt.timeout) > 0)) throw new Error('--timeout must be a positive number of minutes');
 if (opt.set !== 'hard' && opt.set !== 'basic') throw new Error('--set must be hard or basic');
 const heldout = opt.split === 'heldout';
@@ -43,7 +49,7 @@ const hard = opt.set === 'hard';
 const SEED_BASE = hard ? (heldout ? 30001 : 101) : heldout ? 9001 : 1;
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const outRoot = join(repo, 'eval', 'out', hard ? `hard-${opt.split}` : opt.split);
-const modelTag = (opt.model ?? 'default').replace(/[^\w.-]+/g, '_') + (images ? '' : '-text');
+const modelTag = (opt.model ?? 'default').replace(/[^\w.-]+/g, '_') + (noTool ? '-notool' : images ? '' : '-text');
 
 function prompt(dir: string, c: Checklist): string {
   return [
@@ -70,14 +76,36 @@ function hardPrompt(dir: string): string {
   ].join('\n');
 }
 
+/** No PaperMatrix: the same task and rules, answered as a file the scorer reads instead of a workspace. */
+function noToolPrompt(dir: string, c: HardCase): string {
+  return [
+    `The folder ${dir} holds the scanned paperwork for a rental application, as PDF files. Many pages are scans or phone`,
+    'photos with no text layer. You can read files, write files, and run pdftotext, pdftoppm, pdfinfo and ls.',
+    `Applicants (id: name, role): ${c.people.map(p => `${p.id}: ${p.name}, ${p.role}`).join('; ')}.`,
+    `Document types (id: name): ${c.docTypes.map(t => `${t.id}: ${t.name}`).join('; ')}.`,
+    'Sort every page into the right applicant and document type. Pages are named file.pdf#n, n counting from 1.',
+    'A document that names two applicants (a joint account, a lease) goes under either one of them.',
+    'Leave out pages that are not one of the applicants\' documents, and the second copy of a duplicated page.',
+    'If you cannot tell whose or what a page is, leave it unsorted rather than guess.',
+    `Write your answer to ${join(dir, 'answer.json')}: an object with one key per page, each value either`,
+    '{"owner": "<applicant id>", "type": "<document type id>"}, "leave-out" or "unsorted".',
+    'End with a two-line summary.',
+  ].join('\n');
+}
+
 function claude(dir: string, text: string): Promise<{ ok: boolean; json?: any; stderr: string }> {
   const server = {
     command: process.execPath,
     args: ['--import', join(repo, 'test', 'no-network.ts'), join(repo, 'src', 'cli.ts'), 'mcp', '--root', dir, ...(images ? ['--images'] : [])],
   };
   const cfg = JSON.stringify({ mcpServers: { papermatrix: server } });
+  // No-tool runs: local PDF tools only (no installs, no network), and no reading the generated answers in eval/out.
+  const tools = noTool
+    ? ['--tools', 'Read,Write,Bash', '--allowedTools', 'Read', 'Write', 'Bash(pdftotext:*)', 'Bash(pdftoppm:*)', 'Bash(pdfinfo:*)',
+      'Bash(ls:*)', '--disallowedTools', `Read(/${join(repo, 'eval')}/**)`]
+    : ['--tools', '', '--allowedTools', 'mcp__papermatrix'];
   const args = [
-    '-p', text, '--mcp-config', cfg, '--strict-mcp-config', '--tools', '', '--allowedTools', 'mcp__papermatrix',
+    '-p', text, '--mcp-config', noTool ? '{"mcpServers":{}}' : cfg, '--strict-mcp-config', ...tools,
     '--disable-slash-commands', '--no-session-persistence', '--output-format', 'json', '--max-budget-usd', opt.budget!,
     ...(opt.model ? ['--model', opt.model] : []),
   ];
@@ -119,16 +147,23 @@ type Outcome = 'right' | 'wrong' | 'unsorted';
 interface HardMiss { page: string; outcome: Outcome; want: HardTruth | null; got: unknown; tags: string[] }
 
 /** Right: in the true cell (any named owner), or left out when it belongs to nobody, or a duplicate left out. */
-async function scoreHard(dir: string, c: HardCase) {
+async function scoreHard(dir: string, c: HardCase, fromAnswer = false) {
   const counts = { right: 0, wrong: 0, unsorted: 0 };
   const misses: HardMiss[] = [];
   let ws: Workspace | undefined;
+  let answer: Record<string, unknown> | undefined;
   try {
-    ws = JSON.parse(await readFile(join(dir, '.papermatrix.json'), 'utf8'));
+    if (fromAnswer) answer = JSON.parse(await readFile(join(dir, 'answer.json'), 'utf8'));
+    else ws = JSON.parse(await readFile(join(dir, '.papermatrix.json'), 'utf8'));
   } catch {
-    // no workspace: everything counts as unsorted
+    // no workspace or answer: everything counts as unsorted
   }
-  const placedAt = (page: string) => {
+  const placedAt = (page: string): { p?: { excluded?: boolean }; placed: { owner: string; type: string } | null } => {
+    if (answer) {
+      const a = answer[page] as { owner?: unknown; type?: unknown } | string | undefined;
+      if (a === 'leave-out') return { p: { excluded: true }, placed: null };
+      return { placed: a && typeof a === 'object' && typeof a.owner === 'string' && typeof a.type === 'string' ? { owner: a.owner, type: a.type } : null };
+    }
     const p = ws?.pages.find(x => x.id === page);
     const d = ws?.documents.find(x => x.pages.includes(page));
     return { p, placed: p && d && !p.excluded && d.owner && d.type ? { owner: d.owner.value, type: d.type.value } : null };
@@ -202,12 +237,21 @@ async function runHard(seed: number, run: number) {
       modelUsage: Object.fromEntries(old.models.map((m: string) => [m, {}])) } };
   } else {
     await rm(dir, { recursive: true, force: true });
-    await cp(join(caseDir, 'pdfs'), dir, { recursive: true });
-    await cp(join(caseDir, 'baseline', '.papermatrix-ocr.json'), join(dir, '.papermatrix-ocr.json'));
-    await setUp(dir, c);
-    r = await claude(dir, hardPrompt(dir));
+    if (noTool) {
+      // Run away from eval/out (where the answers are), then keep the PDFs and answer with the other runs.
+      const work = await mkdtemp(join(tmpdir(), 'pm-notool-'));
+      await cp(join(caseDir, 'pdfs'), work, { recursive: true });
+      r = await claude(work, noToolPrompt(work, c));
+      await cp(work, dir, { recursive: true });
+      await rm(work, { recursive: true, force: true });
+    } else {
+      await cp(join(caseDir, 'pdfs'), dir, { recursive: true });
+      await cp(join(caseDir, 'baseline', '.papermatrix-ocr.json'), join(dir, '.papermatrix-ocr.json'));
+      await setUp(dir, c);
+      r = await claude(dir, hardPrompt(dir));
+    }
   }
-  const s = await scoreHard(dir, c);
+  const s = await scoreHard(dir, c, noTool);
   let renders = 0;
   try {
     renders = (await readdir(join(dir, '.papermatrix-renders'))).length;
@@ -304,7 +348,7 @@ if (hard) {
   }
   const pct = (n: number) => Math.round((n / total) * 1000) / 10;
   const summary = {
-    set: 'hard', split: opt.split, images, model: opt.model ?? 'default', models: [...new Set(results.flatMap(r => r.models))],
+    set: 'hard', split: opt.split, tool: opt.tool, images, model: opt.model ?? 'default', models: [...new Set(results.flatMap(r => r.models))],
     runs: results.length, cases: Number(opt.cases), runsPerCase: Number(opt.runs), pages: total,
     rightPct: pct(sum('right')), wrongPct: pct(sum('wrong')), unsortedPct: pct(sum('unsorted')),
     right: sum('right'), wrong: sum('wrong'), unsorted: sum('unsorted'),
