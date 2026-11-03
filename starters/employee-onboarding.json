@@ -1,0 +1,20 @@
+{
+  "description": "New-hire paperwork for HR (US)",
+  "roles": ["employee"],
+  "docTypes": [
+    { "id": "identity", "name": "Identity document (I-9)", "requiredFor": ["employee"],
+      "rule": { "keywords": ["passport", "driver's license", "driver license", "permanent resident card", "identification card"] } },
+    { "id": "work-authorization", "name": "Work authorization (I-9)",
+      "rule": { "keywords": ["social security card", "employment authorization", "birth certificate"] } },
+    { "id": "i-9", "name": "Form I-9", "requiredFor": ["employee"],
+      "rule": { "keywords": ["form i-9", "employment eligibility verification"] } },
+    { "id": "w-4", "name": "Form W-4", "requiredFor": ["employee"],
+      "rule": { "keywords": ["form w-4", "employee's withholding certificate"] } },
+    { "id": "direct-deposit", "name": "Direct deposit form",
+      "rule": { "keywords": ["direct deposit", "routing number", "voided check"] } },
+    { "id": "offer-letter", "name": "Signed offer letter", "requiredFor": ["employee"],
+      "rule": { "keywords": ["offer of employment", "pleased to offer", "offer letter"] } },
+    { "id": "certifications", "name": "Licences and certifications",
+      "rule": { "keywords": ["certificate of completion", "certification", "license number", "licensed"] } }
+  ]
+}

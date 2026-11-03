@@ -11,7 +11,7 @@ Any op also takes --input '<json>' with the op's arguments as a JSON object.
 
   open                                  index the PDFs in the folder
   set-people "Name:role" ...            replace the people list
-  set-doc-types [--starter rentals|mortgage|immigration] ["Name[:role,role]" ...]
+  set-doc-types [--starter ${Object.keys(pm.STARTERS).join('|')}] ["Name[:role,role]" ...]
   label|assign (--doc d1 .. | --pages ref ..) [--owner X] [--type Y] [--by person|agent] [--confidence 0.8]
   confirm (--doc d1 .. | --all) [--field owner|type]
   move --pages ref .. --to d2|new [--at 0]

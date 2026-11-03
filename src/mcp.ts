@@ -78,7 +78,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'set_doc_types', title: 'Set the document types (grid columns)', destructive: true, idempotent: true,
-    description: 'Replace the whole list of document types. Use a starter list ("rentals", "mortgage", "immigration") '
+    description: `Replace the whole list of document types. Use a starter list (${Object.entries(pm.STARTER_INFO).map(([k, s]) => `"${k}": ${s.description}`).join('; ')}) `
       + 'and/or your own types; your types are added after the starter ones. keywords drive suggest_labels; requiredFor '
       + 'lists the roles that must have one (used by check).',
     input: {

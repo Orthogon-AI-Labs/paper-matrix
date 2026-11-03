@@ -1,49 +1,56 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import type { DocType } from './types.ts';
 
+/** A starter list: one JSON file per field of work in `starters/`. Add a file to add a field (see CONTRIBUTING.md). */
+export interface Starter {
+  description: string;
+  /** Roles the required types refer to, e.g. tenant, guarantor. */
+  roles: string[];
+  docTypes: DocType[];
+}
+
+const DIR = new URL('../starters/', import.meta.url);
+const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string' && x.trim() !== '');
+
+/** Check one starter file; returns the problems found (empty when it is fine). */
+export function checkStarter(name: string, s: unknown): string[] {
+  const bad: string[] = [];
+  if (!ID.test(name)) bad.push(`file name "${name}" must be lowercase words joined by "-"`);
+  const o = s as Partial<Starter>;
+  if (!o || typeof o !== 'object') return [...bad, 'must be a JSON object'];
+  if (typeof o.description !== 'string' || !o.description.trim()) bad.push('description must be a non-empty string');
+  if (!isStrings(o.roles) || !o.roles.length) bad.push('roles must be a non-empty list of strings');
+  if (!Array.isArray(o.docTypes) || !o.docTypes.length) return [...bad, 'docTypes must be a non-empty list'];
+  const ids = new Set<string>();
+  o.docTypes.forEach((t, i) => {
+    const at = `docTypes[${i}]`;
+    if (typeof t?.id !== 'string' || !ID.test(t.id)) bad.push(`${at}.id must be lowercase words joined by "-"`);
+    else if (ids.has(t.id)) bad.push(`${at}.id "${t.id}" is used twice`);
+    else ids.add(t.id);
+    if (typeof t?.name !== 'string' || !t.name.trim()) bad.push(`${at}.name must be a non-empty string`);
+    if (t?.requiredFor !== undefined && (!isStrings(t.requiredFor) || t.requiredFor.some(r => !o.roles?.includes(r)))) {
+      bad.push(`${at}.requiredFor must list roles from "roles"`);
+    }
+    if (t?.rule !== undefined && !isStrings(t.rule.keywords)) bad.push(`${at}.rule.keywords must be a list of strings`);
+  });
+  return bad;
+}
+
+function loadStarters(): Record<string, Starter> {
+  const out: Record<string, Starter> = {};
+  for (const f of readdirSync(DIR).filter(f => f.endsWith('.json')).sort()) {
+    const name = f.slice(0, -5);
+    const s = JSON.parse(readFileSync(new URL(f, DIR), 'utf8'));
+    const bad = checkStarter(name, s);
+    if (bad.length) throw new Error(`starters/${f}: ${bad.join('; ')}`);
+    out[name] = s;
+  }
+  return out;
+}
+
+export const STARTER_INFO = loadStarters();
+
 /** Editable starting points for set_doc_types. Keywords are matched case-insensitively. */
-export const STARTERS: Record<string, DocType[]> = {
-  rentals: [
-    { id: 'photo-id', name: 'Photo ID', requiredFor: ['tenant', 'guarantor'],
-      rule: { keywords: ["driver's license", 'driver license', 'passport', 'identification card', 'id card'] } },
-    { id: 'pay-stubs', name: 'Pay stubs', requiredFor: ['tenant', 'guarantor'],
-      rule: { keywords: ['pay stub', 'payslip', 'earnings statement', 'pay period', 'net pay', 'gross pay'] } },
-    { id: 'employment-letter', name: 'Employment letter',
-      rule: { keywords: ['employment verification', 'verification of employment', 'offer letter'] } },
-    { id: 'bank-statements', name: 'Bank statements', requiredFor: ['tenant'],
-      rule: { keywords: ['bank statement', 'account summary', 'beginning balance', 'ending balance', 'statement period'] } },
-    { id: 'tax-return', name: 'Tax return',
-      rule: { keywords: ['form 1040', 'tax return', 'adjusted gross income'] } },
-    { id: 'application', name: 'Rental application',
-      rule: { keywords: ['rental application', 'application to rent'] } },
-    { id: 'lease', name: 'Lease',
-      rule: { keywords: ['lease agreement', 'residential lease', 'the premises'] } },
-  ],
-  mortgage: [
-    { id: 'photo-id', name: 'Photo ID', requiredFor: ['borrower', 'co-borrower'],
-      rule: { keywords: ["driver's license", 'driver license', 'passport', 'identification card'] } },
-    { id: 'pay-stubs', name: 'Pay stubs', requiredFor: ['borrower', 'co-borrower'],
-      rule: { keywords: ['pay stub', 'payslip', 'earnings statement', 'pay period', 'net pay'] } },
-    { id: 'w2', name: 'W-2', requiredFor: ['borrower', 'co-borrower'],
-      rule: { keywords: ['wage and tax statement', 'form w-2'] } },
-    { id: 'tax-return', name: 'Tax return', requiredFor: ['borrower'],
-      rule: { keywords: ['form 1040', 'tax return', 'adjusted gross income'] } },
-    { id: 'bank-statements', name: 'Bank statements', requiredFor: ['borrower'],
-      rule: { keywords: ['bank statement', 'beginning balance', 'ending balance', 'statement period'] } },
-    { id: 'purchase-contract', name: 'Purchase contract',
-      rule: { keywords: ['purchase agreement', 'purchase contract', 'contract of sale'] } },
-    { id: 'gift-letter', name: 'Gift letter', rule: { keywords: ['gift letter', 'not a loan'] } },
-  ],
-  immigration: [
-    { id: 'passport', name: 'Passport', requiredFor: ['applicant', 'dependent'], rule: { keywords: ['passport'] } },
-    { id: 'birth-certificate', name: 'Birth certificate', requiredFor: ['applicant', 'dependent'],
-      rule: { keywords: ['birth certificate', 'certificate of birth', 'certificate of live birth'] } },
-    { id: 'marriage-certificate', name: 'Marriage certificate',
-      rule: { keywords: ['marriage certificate', 'certificate of marriage'] } },
-    { id: 'proof-of-address', name: 'Proof of address',
-      rule: { keywords: ['utility bill', 'proof of address', 'proof of residence'] } },
-    { id: 'proof-of-income', name: 'Proof of income', requiredFor: ['sponsor'],
-      rule: { keywords: ['pay stub', 'earnings statement', 'form 1040', 'employment verification'] } },
-    { id: 'police-certificate', name: 'Police certificate',
-      rule: { keywords: ['police certificate', 'criminal record', 'certificate of good conduct'] } },
-  ],
-};
+export const STARTERS: Record<string, DocType[]> = Object.fromEntries(Object.entries(STARTER_INFO).map(([k, s]) => [k, s.docTypes]));

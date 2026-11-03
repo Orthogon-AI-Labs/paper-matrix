@@ -25,7 +25,7 @@ Needs Node 24+. Not on npm yet; from this repo run `pnpm install && pnpm build`,
 cd ~/applications/unit-4b          # a folder of PDFs
 papermatrix open                   # index the PDFs; each file starts as one unsorted document
 papermatrix set-people "Ana Ruiz:tenant" "Ben Okafor:guarantor"
-papermatrix set-doc-types --starter rentals     # or mortgage, immigration
+papermatrix set-doc-types --starter rentals     # or mortgage, immigration, tax-prep, employee-onboarding
 papermatrix list --by documents                 # see document ids (d1, d2, ...)
 papermatrix split --doc d2 --at bundle.pdf#3    # one file holds several documents
 papermatrix order-by-page-number                # fix shuffled pages using printed page numbers

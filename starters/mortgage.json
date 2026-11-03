@@ -1,0 +1,106 @@
+{
+  "description": "Mortgage applications",
+  "roles": [
+    "borrower",
+    "co-borrower"
+  ],
+  "docTypes": [
+    {
+      "id": "photo-id",
+      "name": "Photo ID",
+      "requiredFor": [
+        "borrower",
+        "co-borrower"
+      ],
+      "rule": {
+        "keywords": [
+          "driver's license",
+          "driver license",
+          "passport",
+          "identification card"
+        ]
+      }
+    },
+    {
+      "id": "pay-stubs",
+      "name": "Pay stubs",
+      "requiredFor": [
+        "borrower",
+        "co-borrower"
+      ],
+      "rule": {
+        "keywords": [
+          "pay stub",
+          "payslip",
+          "earnings statement",
+          "pay period",
+          "net pay"
+        ]
+      }
+    },
+    {
+      "id": "w2",
+      "name": "W-2",
+      "requiredFor": [
+        "borrower",
+        "co-borrower"
+      ],
+      "rule": {
+        "keywords": [
+          "wage and tax statement",
+          "form w-2"
+        ]
+      }
+    },
+    {
+      "id": "tax-return",
+      "name": "Tax return",
+      "requiredFor": [
+        "borrower"
+      ],
+      "rule": {
+        "keywords": [
+          "form 1040",
+          "tax return",
+          "adjusted gross income"
+        ]
+      }
+    },
+    {
+      "id": "bank-statements",
+      "name": "Bank statements",
+      "requiredFor": [
+        "borrower"
+      ],
+      "rule": {
+        "keywords": [
+          "bank statement",
+          "beginning balance",
+          "ending balance",
+          "statement period"
+        ]
+      }
+    },
+    {
+      "id": "purchase-contract",
+      "name": "Purchase contract",
+      "rule": {
+        "keywords": [
+          "purchase agreement",
+          "purchase contract",
+          "contract of sale"
+        ]
+      }
+    },
+    {
+      "id": "gift-letter",
+      "name": "Gift letter",
+      "rule": {
+        "keywords": [
+          "gift letter",
+          "not a loan"
+        ]
+      }
+    }
+  ]
+}

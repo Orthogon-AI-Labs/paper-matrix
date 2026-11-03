@@ -1,0 +1,85 @@
+{
+  "description": "Immigration and visa applications",
+  "roles": [
+    "applicant",
+    "dependent",
+    "sponsor"
+  ],
+  "docTypes": [
+    {
+      "id": "passport",
+      "name": "Passport",
+      "requiredFor": [
+        "applicant",
+        "dependent"
+      ],
+      "rule": {
+        "keywords": [
+          "passport"
+        ]
+      }
+    },
+    {
+      "id": "birth-certificate",
+      "name": "Birth certificate",
+      "requiredFor": [
+        "applicant",
+        "dependent"
+      ],
+      "rule": {
+        "keywords": [
+          "birth certificate",
+          "certificate of birth",
+          "certificate of live birth"
+        ]
+      }
+    },
+    {
+      "id": "marriage-certificate",
+      "name": "Marriage certificate",
+      "rule": {
+        "keywords": [
+          "marriage certificate",
+          "certificate of marriage"
+        ]
+      }
+    },
+    {
+      "id": "proof-of-address",
+      "name": "Proof of address",
+      "rule": {
+        "keywords": [
+          "utility bill",
+          "proof of address",
+          "proof of residence"
+        ]
+      }
+    },
+    {
+      "id": "proof-of-income",
+      "name": "Proof of income",
+      "requiredFor": [
+        "sponsor"
+      ],
+      "rule": {
+        "keywords": [
+          "pay stub",
+          "earnings statement",
+          "form 1040",
+          "employment verification"
+        ]
+      }
+    },
+    {
+      "id": "police-certificate",
+      "name": "Police certificate",
+      "rule": {
+        "keywords": [
+          "police certificate",
+          "criminal record",
+          "certificate of good conduct"
+        ]
+      }
+    }
+  ]
+}

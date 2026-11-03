@@ -1,0 +1,17 @@
+{
+  "description": "Collecting a client's documents for a personal tax return",
+  "roles": ["client", "spouse", "dependent"],
+  "docTypes": [
+    { "id": "photo-id", "name": "Photo ID", "requiredFor": ["client", "spouse"],
+      "rule": { "keywords": ["driver's license", "driver license", "passport", "identification card"] } },
+    { "id": "w2", "name": "W-2", "rule": { "keywords": ["wage and tax statement", "form w-2"] } },
+    { "id": "1099", "name": "1099", "rule": { "keywords": ["form 1099", "nonemployee compensation", "1099-int", "1099-div", "1099-b"] } },
+    { "id": "1098", "name": "Mortgage interest (1098)", "rule": { "keywords": ["form 1098", "mortgage interest statement"] } },
+    { "id": "1098-t", "name": "Tuition (1098-T)", "rule": { "keywords": ["1098-t", "tuition statement"] } },
+    { "id": "property-tax", "name": "Property tax bill", "rule": { "keywords": ["property tax", "real estate tax", "tax bill"] } },
+    { "id": "charitable", "name": "Charitable receipts", "rule": { "keywords": ["donation", "contribution receipt", "tax-deductible", "thank you for your gift"] } },
+    { "id": "childcare", "name": "Childcare receipts", "rule": { "keywords": ["childcare", "child care", "daycare", "dependent care"] } },
+    { "id": "prior-return", "name": "Prior-year return", "requiredFor": ["client"],
+      "rule": { "keywords": ["form 1040", "adjusted gross income", "u.s. individual income tax return"] } }
+  ]
+}

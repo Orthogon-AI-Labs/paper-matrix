@@ -1,5 +1,6 @@
 export * from './types.ts';
-export { STARTERS } from './starters.ts';
+export { STARTERS, STARTER_INFO, checkStarter } from './starters.ts';
+export type { Starter } from './starters.ts';
 export { load, workspacePath } from './workspace.ts';
 export { readPdfText, findPrintedNumber } from './pdf.ts';
 export { suggestOwner, suggestType } from './suggest.ts';
