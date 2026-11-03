@@ -33,6 +33,7 @@
   "files": [
     "dist",
     "starters",
+    "ui",
     "README.md",
     "LICENSE"
   ],

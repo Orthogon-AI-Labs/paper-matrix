@@ -35,7 +35,7 @@ interface Tool {
   image?: boolean;
   /** Description to use when the server sends no images. */
   textOnly?: string;
-  run: (dir: string, args: any, guard: Guard) => Promise<unknown>;
+  run: (dir: string, args: any, guard: Guard, o: ServerOptions) => Promise<unknown>;
 }
 
 // ---------- tools ----------
@@ -144,7 +144,7 @@ const TOOLS: Tool[] = [
       confidence: { type: 'number', minimum: 0, maximum: 1 },
       note: { type: 'string', description: 'Why, in a few words (e.g. "name on payslip").' },
     },
-    run: (dir, a) => pm.label(dir, { ...a, by: 'agent' }),
+    run: (dir, a, _guard, o) => pm.label(dir, { ...a, by: o.person ? 'person' : 'agent' }),
   },
   {
     name: 'confirm', title: 'Confirm suggested labels',
@@ -327,6 +327,8 @@ export interface ServerOptions {
   defaultDir?: string;
   /** Offer render_page, which sends page images to the model. Off unless asked for: then only text is sent. */
   images?: boolean;
+  /** Calls come from a person (the local UI), so their labels are confirmed. MCP clients are agents: never set it there. */
+  person?: boolean;
 }
 
 const toolsFor = (o: ServerOptions) => TOOLS.filter(t => o.images || !t.image);
@@ -379,7 +381,7 @@ export async function callTool(o: ServerOptions, name: string, args: unknown) {
     if (!isAbsolute(given) && !o.defaultDir) return err('bad_args', 'dir must be an absolute path.');
     const dir = await guard(resolve(o.defaultDir ?? '/', given), 'dir');
     delete a.dir;
-    const result = await tool.run(dir, a, guard);
+    const result = await tool.run(dir, a, guard, o);
     const reply = ok(result);
     if (tool.image) {
       const data = (await readFile((result as { file: string }).file)).toString('base64');

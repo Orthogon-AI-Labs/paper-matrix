@@ -34,9 +34,26 @@ papermatrix assign --pages lease.pdf --owner "Ana Ruiz" --type Lease --by person
 papermatrix confirm --all                       # accept the suggestions you have checked
 papermatrix check                               # what is unsorted, unconfirmed or missing
 papermatrix export --per-person                 # papermatrix-export/ana-ruiz.pdf, ben-okafor.pdf
+papermatrix ui --open                           # or review and correct it all in your browser
 ```
 
 Add `--json` to any command for machine-readable output (`{"ok":true,"result":...}` or `{"ok":false,"error":{"code","message"}}`). Any command also takes `--input '<json>'`. `papermatrix help` lists every operation.
+
+## Review and correct in your browser
+
+```bash
+papermatrix ui --open       # in the folder; prints an address on 127.0.0.1
+```
+
+You see the grid of people × document types, with every document as a card showing its pages. Things that need you are marked: unsorted documents, suggestions to check, and required cells that are still empty.
+
+- Drag a document, or a single page, onto a cell to file it. Drag it back to Unsorted to unfile it.
+- Click a document to see its pages large. There you can set whose and what it is, confirm, split, join, reorder pages, leave pages out, turn a picture, or read the OCR text.
+- Anything you set is confirmed. An agent's labels stay "check me" until you confirm them. Undo (Ctrl/⌘+Z) steps back one change.
+- Export writes the ordered PDFs and refuses while labels are still only suggestions.
+- If an agent is sorting the same folder over MCP, its changes appear as they land, so you can watch and fix as it goes.
+
+The page is served from this computer only and loads nothing from the internet. Each run prints a new secret address; other websites and other computers are refused.
 
 ## Use with agents (MCP)
 
@@ -82,7 +99,7 @@ Until it is on npm, use `"command": "node"` with `"args": ["/path/to/papermatrix
 - Export order: people in list order, then document types in list order, then documents in order. Unsorted documents and excluded pages are left out. Export refuses unconfirmed suggestions unless `--allow-suggested`, and refuses if a source file changed since it was opened.
 - `undo` steps back one change (last 50 kept).
 
-Not yet: OCR languages other than English, and the website.
+Not yet: OCR languages other than English.
 
 ## Develop
 

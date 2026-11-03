@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
 import * as pm from './index.ts';
 import type { DocTypeInput, PersonInput } from './index.ts';
 import { serve } from './mcp.ts';
+import { serveUi } from './ui.ts';
 
 const HELP = `papermatrix <op> [options] [--dir <folder>] [--json]
 
@@ -28,6 +30,7 @@ Any op also takes --input '<json>' with the op's arguments as a JSON object.
   check                                 exit code 2 when there are issues
   export [--out folder] [--per-person] [--allow-suggested]
   undo
+  ui [--dir folder] [--port 0] [--open]   review and correct in your browser, on this computer only
   mcp [--dir folder] [--root folder ..] [--images]
                                         run the MCP server on stdio; tools may only touch the --root folders
                                         (default: --dir). --dir is the workspace used when a call gives none.
@@ -127,6 +130,12 @@ function main(argv: string[]) {
       return pm.undo(dir);
     case 'render-page':
       return pm.renderPage(dir, { page: one('page') ?? '', dpi: num('dpi'), rotate: num('rotate'), out: one('out'), ...input });
+    case 'ui':
+      return serveUi({ dir, port: num('port') }).then(({ url }) => {
+        process.stderr.write(`PaperMatrix is open for ${dir} at\n  ${url}\nOnly this computer can reach it. Press Ctrl+C to stop.\n`);
+        if (bool('open')) spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [url], { stdio: 'ignore', detached: true }).unref();
+        return undefined;
+      });
     case 'mcp':
       return serve({ roots: many('root') ?? (one('dir') ? [one('dir')!] : []), defaultDir: one('dir'), images: bool('images') }).then(() => undefined);
     case undefined:
