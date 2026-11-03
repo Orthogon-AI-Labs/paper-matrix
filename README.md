@@ -100,13 +100,13 @@ Last run (2026-11-02, hard set). Held-out: 10 cases (434 pages), 2 runs per case
 
 | Model | Page images | Dev right / wrong / unsorted | Held-out right / wrong / unsorted | Cost per run |
 |---|---|---|---|---|
-| claude-haiku-5-5 | off (default) | 99.1% / 0% / 0.9% (10 runs) | 96.1% / 0% / 3.9% (20 runs) | $0.01 |
+| claude-haiku-5-5 | off (default) | 98.6% / 0% / 1.4% (10 runs) | 94.9% / 0% / 5.1% (20 runs) | $0.01 |
 | claude-sonnet-5-5 | off (default) | 98.6% / 0% / 1.4% (10 runs) | 97.2% / 0% / 2.8% (20 runs) | $0.11 |
 | claude-opus-5-5 | on | 99.1% / 0% / 0.9% (10 runs) | 99.1% / 0% / 0.9% (20 runs) | $0.27 |
 | claude-sonnet-5-5 | on | 100% / 0% / 0% (10 runs) | 99.5% / 0% / 0.5% (20 runs) | $0.11 |
 | claude-haiku-5-5 | on | 99.2% / 0% / 0.8% (30 runs) | 94.5% / 0% / 5.5% (20 runs) | $0.01 |
 
-`--images off` is the default for both the server and `pnpm eval:agent`; pass `--images on` to repeat the image runs. Opus was not rerun with images off.
+`--images off` is the default for both the server and `pnpm eval:agent`; pass `--images on` to repeat the image runs. Opus was not rerun with images off. The Haiku images-off row was rerun after the page-number fix; before it, the same row was 99.1% (dev) and 96.1% (held-out), a gap within run-to-run spread (one held-out case ranged 84–100% across its two runs). Other rows predate the fix.
 
 **Which model:** we recommend a Haiku-class model. Haiku costs about a tenth of Sonnet, and no model put a page in the wrong cell. Haiku does leave more pages unsorted (4–6% on held-out), mostly unnamed continuation pages such as a statement's page 2 scanned before page 1. After a run, look at the unsorted pages (`list`) and sort those yourself, or use a larger model to leave fewer. Turning page images on helped Sonnet (97.2% to 99.5% right) but not Haiku.
 
