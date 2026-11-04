@@ -1,41 +1,16 @@
-import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { PDFDocument } from 'pdf-lib';
+import { platform, type PdfJs } from './platform.ts';
 import { fail } from './types.ts';
 
-type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
-let pdfjsPromise: Promise<PdfJs> | undefined;
-
-/** Load pdfjs once. It warns on load that the optional canvas package is absent; we only read text, so hide that. */
-function pdfjs(): Promise<PdfJs> {
-  pdfjsPromise ??= (async () => {
-    const warn = console.warn;
-    console.warn = (...a: unknown[]) => {
-      if (typeof a[0] === 'string' && /napi-rs\/canvas|Cannot polyfill/.test(a[0])) return;
-      warn(...a);
-    };
-    try {
-      return await import('pdfjs-dist/legacy/build/pdf.mjs');
-    } finally {
-      console.warn = warn;
-    }
-  })();
-  return pdfjsPromise;
-}
-
-// Local font and CMap data, so pdfjs reads from disk and never fetches.
-const pdfjsDir = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
-const standardFontDataUrl = join(pdfjsDir, 'standard_fonts') + '/';
-const cMapUrl = join(pdfjsDir, 'cmaps') + '/';
+export type { Canvas } from './platform.ts';
+import type { Canvas } from './platform.ts';
 
 export interface PageText {
   text: string;
   printedNumber: number | null;
 }
 
-export function sha256(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex');
+export function sha256(bytes: Uint8Array): Promise<string> {
+  return platform().sha256(bytes);
 }
 
 const PAGE_WORD = /^(?:page|pg\.?|p\.)\s*(\d{1,4})(?:\s*(?:of|\/)\s*\d{1,4})?$/i;
@@ -61,15 +36,10 @@ type PdfDoc = Awaited<ReturnType<PdfJs['getDocument']>['promise']>;
 
 /** Open a PDF with pdfjs, run `fn`, and always free it. Fails on encrypted or broken files. */
 async function withPdf<T>(bytes: Uint8Array, file: string, fn: (doc: PdfDoc) => Promise<T>): Promise<T> {
-  const lib = await pdfjs();
+  const lib = await platform().pdfjs();
   const task = lib.getDocument({
     data: new Uint8Array(bytes), // pdfjs takes ownership of the buffer
-    useWorkerFetch: false,
-    useWasm: false,
-    disableFontFace: true,
-    useSystemFonts: false,
-    standardFontDataUrl,
-    cMapUrl,
+    ...platform().pdfjsOptions,
     verbosity: 0,
   });
   let doc;
@@ -108,22 +78,9 @@ export function readPdfText(bytes: Uint8Array, file: string): Promise<PageText[]
   });
 }
 
-/** A canvas from @napi-rs/canvas (a dependency of papermatrix, and an optional one of pdfjs-dist). */
-export interface Canvas {
-  width: number;
-  height: number;
-  getContext(kind: '2d'): any;
-  toBuffer(mime: 'image/png'): Buffer;
-}
-
-/** True when @napi-rs/canvas can be loaded, so pages can be rendered. */
+/** True when pages can be rendered here (Node: when @napi-rs/canvas loads). */
 export function canRender(): boolean {
-  try {
-    createRequire(join(pdfjsDir, 'package.json'))('@napi-rs/canvas');
-    return true;
-  } catch {
-    return false;
-  }
+  return !platform().renderMissing();
 }
 
 /**
@@ -134,7 +91,8 @@ export async function renderPages(
   bytes: Uint8Array, file: string, indexes: number[], dpi: number,
   fn: (index: number, canvas: Canvas, make: (w: number, h: number) => Canvas, dpi: number) => Promise<void>,
 ): Promise<void> {
-  if (!canRender()) fail('render_unavailable', 'Rendering needs the @napi-rs/canvas package (installed with papermatrix; its platform binary may be missing). Run: npm install @napi-rs/canvas');
+  const missing = platform().renderMissing();
+  if (missing) fail('render_unavailable', missing);
   await withPdf(bytes, file, async doc => {
     const factory = doc.canvasFactory as { create(w: number, h: number): { canvas: Canvas; context: any } };
     const make = (w: number, h: number) => factory.create(w, h).canvas;
@@ -157,8 +115,9 @@ const MAX_PIXELS = 12_000_000;
 
 /** Build one PDF from (source bytes, page index) pairs, in order. */
 export async function writePdf(parts: { bytes: Uint8Array; file: string; index: number }[]): Promise<Uint8Array> {
+  const { PDFDocument } = await platform().pdfLib();
   const out = await PDFDocument.create();
-  const loaded = new Map<string, PDFDocument>();
+  const loaded = new Map<string, Awaited<ReturnType<typeof PDFDocument.load>>>();
   for (const part of parts) {
     let src = loaded.get(part.file);
     if (!src) {

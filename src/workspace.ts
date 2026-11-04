@@ -1,15 +1,12 @@
-import { randomBytes } from 'node:crypto';
-import { open as openFile, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { notFound, platform } from './platform.ts';
 import { assertValid, parseWorkspace } from './schema.ts';
-import { sha256 } from './pdf.ts';
 import {
   HISTORY_LIMIT, SCHEMA, WORKSPACE_FILE, fail,
   type Doc, type DocType, type Person, type Source, type State, type Workspace,
 } from './types.ts';
 
 export function workspacePath(dir: string): string {
-  return join(dir, WORKSPACE_FILE);
+  return platform().path.join(dir, WORKSPACE_FILE);
 }
 
 export function emptyWorkspace(): Workspace {
@@ -20,9 +17,9 @@ export function emptyWorkspace(): Workspace {
 export async function load(dir: string): Promise<Workspace | null> {
   let raw: string;
   try {
-    raw = await readFile(workspacePath(dir), 'utf8');
+    raw = await platform().readText(workspacePath(dir));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if (notFound(e)) return null;
     throw e;
   }
   let json: unknown;
@@ -40,12 +37,9 @@ export async function loadOrFail(dir: string): Promise<Workspace> {
   return ws;
 }
 
-/** Write via a temp file and rename, so a crash never leaves half a file. */
+/** Write the whole file at once (the platform never leaves half a file). */
 export async function save(dir: string, ws: Workspace): Promise<void> {
-  const path = workspacePath(dir);
-  const tmp = `${path}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(ws, null, 2) + '\n', 'utf8');
-  await rename(tmp, path);
+  await platform().writeFile(workspacePath(dir), JSON.stringify(ws, null, 2) + '\n');
 }
 
 export function snapshot(ws: State): State {
@@ -68,55 +62,12 @@ export function normalize(ws: State): void {
   }
 }
 
-const LOCK_FILE = '.papermatrix.lock';
-const LOCK_WAIT_MS = 10_000;
-/** A lock older than this is from a process that hung or crashed mid-change. */
-const LOCK_STALE_MS = 60_000;
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-};
-
 /**
  * Hold the folder's lock while `fn` runs, so a person in the UI, an agent over MCP and the CLI never overwrite each
  * other's changes: each change loads, edits and saves the workspace with nobody else in between.
  */
-export async function withLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
-  const path = join(dir, LOCK_FILE);
-  const mine = JSON.stringify({ pid: process.pid, at: Date.now(), id: randomBytes(8).toString('hex') });
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
-    try {
-      const f = await openFile(path, 'wx');
-      await f.writeFile(mine);
-      await f.close();
-      break;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-    }
-    let holder: { pid?: number; at?: number } = {};
-    try {
-      holder = JSON.parse(await readFile(path, 'utf8'));
-    } catch {
-      // being written or just removed: try again
-    }
-    if (holder.pid && (!alive(holder.pid) || Date.now() - (holder.at ?? 0) > LOCK_STALE_MS)) {
-      await unlink(path).catch(() => {});
-      continue;
-    }
-    if (Date.now() > deadline) fail('busy', `Another change to ${dir} is in progress (${LOCK_FILE}). Try again.`);
-    await new Promise(r => setTimeout(r, wait + Math.random() * wait));
-  }
-  try {
-    return await fn();
-  } finally {
-    if ((await readFile(path, 'utf8').catch(() => '')) === mine) await unlink(path).catch(() => {});
-  }
+export function withLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  return platform().withLock(dir, fn);
 }
 
 /**
@@ -208,10 +159,10 @@ export function slug(s: string): string {
 export async function readSource(dir: string, src: Source): Promise<Uint8Array> {
   let bytes: Uint8Array;
   try {
-    bytes = await readFile(join(dir, src.file));
+    bytes = await platform().readFile(platform().path.join(dir, src.file));
   } catch {
     fail('source_missing', `Source file "${src.file}" is missing.`);
   }
-  if (sha256(bytes) !== src.sha256) fail('source_changed', `Source file "${src.file}" changed since it was opened.`);
+  if ((await platform().sha256(bytes)) !== src.sha256) fail('source_changed', `Source file "${src.file}" changed since it was opened.`);
   return bytes;
 }

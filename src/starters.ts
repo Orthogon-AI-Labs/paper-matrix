@@ -1,4 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs';
 import type { DocType } from './types.ts';
 
 /** A starter list: one JSON file per field of work in `starters/`. Add a file to add a field (see CONTRIBUTING.md). */
@@ -9,7 +8,6 @@ export interface Starter {
   docTypes: DocType[];
 }
 
-const DIR = new URL('../starters/', import.meta.url);
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string' && x.trim() !== '');
@@ -38,19 +36,18 @@ export function checkStarter(name: string, s: unknown): string[] {
   return bad;
 }
 
-function loadStarters(): Record<string, Starter> {
-  const out: Record<string, Starter> = {};
-  for (const f of readdirSync(DIR).filter(f => f.endsWith('.json')).sort()) {
-    const name = f.slice(0, -5);
-    const s = JSON.parse(readFileSync(new URL(f, DIR), 'utf8'));
-    const bad = checkStarter(name, s);
-    if (bad.length) throw new Error(`starters/${f}: ${bad.join('; ')}`);
-    out[name] = s;
-  }
-  return out;
-}
-
-export const STARTER_INFO = loadStarters();
+/** The starter lists, by file name. Filled by the platform (from starters/ in Node, starters.json on the website). */
+export const STARTER_INFO: Record<string, Starter> = {};
 
 /** Editable starting points for set_doc_types. Keywords are matched case-insensitively. */
-export const STARTERS: Record<string, DocType[]> = Object.fromEntries(Object.entries(STARTER_INFO).map(([k, s]) => [k, s.docTypes]));
+export const STARTERS: Record<string, DocType[]> = {};
+
+/** Check and add starter lists ({ name: parsed JSON }); a bad one throws, saying what to fix. */
+export function addStarters(files: Record<string, unknown>): void {
+  for (const [name, s] of Object.entries(files)) {
+    const bad = checkStarter(name, s);
+    if (bad.length) throw new Error(`starters/${name}.json: ${bad.join('; ')}`);
+    STARTER_INFO[name] = s as Starter;
+    STARTERS[name] = (s as Starter).docTypes;
+  }
+}

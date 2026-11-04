@@ -1,10 +1,9 @@
 // OCR for pages with no text layer, run on this machine: the Tesseract WASM build (tesseract.js-core) with English
-// data from @tesseract.js-data/eng. Both are dependencies of papermatrix. Language data is read from disk; nothing is fetched.
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+// data from @tesseract.js-data/eng. Both are dependencies of papermatrix, and the website serves them as its own files.
+// The platform hands over the engine and data (from disk in Node, from the site in a browser worker); nothing is fetched
+// from elsewhere.
 import { findPrintedNumber, type Canvas } from './pdf.ts';
+import { platform } from './platform.ts';
 import { fail } from './types.ts';
 
 export interface OcrLine {
@@ -32,18 +31,9 @@ const INSTALL = 'npm install tesseract.js-core@7 @tesseract.js-data/eng@1';
 const SMOOTH = 'grayscale(1) blur(1.5px)';
 const BACKGROUND = 'grayscale(1) blur(40px) invert(1)';
 
-const req = createRequire(import.meta.url);
-
-/** True unless PAPERMATRIX_OCR=off or the OCR packages are not installed. */
+/** True unless OCR is turned off (PAPERMATRIX_OCR=off) or cannot run here. */
 export function ocrAvailable(): boolean {
-  if (process.env.PAPERMATRIX_OCR === 'off') return false;
-  try {
-    req.resolve('tesseract.js-core/package.json');
-    req.resolve('@tesseract.js-data/eng/package.json');
-    return true;
-  } catch {
-    return false;
-  }
+  return !platform().ocrMissing();
 }
 
 interface Engine {
@@ -55,13 +45,12 @@ let engine: Promise<Engine> | undefined;
 function load(): Promise<Engine> {
   if (!ocrAvailable()) fail('ocr_unavailable', `OCR is off or its packages are missing. To read scanned pages on this machine: ${INSTALL}`);
   engine ??= (async () => {
-    const core = dirname(req.resolve('tesseract.js-core/package.json'));
-    const data = gunzipSync(readFileSync(join(dirname(req.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int', 'eng.traineddata.gz')));
+    const { builds, data } = await platform().tesseract();
     let last: unknown;
     // Fastest build the runtime supports first.
-    for (const build of ['tesseract-core-relaxedsimd-lstm', 'tesseract-core-simd-lstm', 'tesseract-core-lstm']) {
+    for (const build of builds) {
       try {
-        const M = await req(join(core, build))({ print: () => {}, printErr: () => {} });
+        const M = await build({ print: () => {}, printErr: () => {} });
         M.FS.writeFile('/eng.traineddata', data);
         const api = new M.TessBaseAPI();
         if (api.Init(null, 'eng', 1 /* LSTM only */) !== 0) throw new Error('Tesseract could not load eng.traineddata');
@@ -161,8 +150,19 @@ function tsvLines(tsv: string, onWord?: (text: string, conf: number) => void): T
 
 type Item = { str: string; y: number };
 
+/** The canvas as a binary PGM (8-bit grey) file for Tesseract: no compression, so it is quick to make in Node and in a
+ * browser worker alike. prepare() greyscales pages already; the weights are Leptonica's, as for a colour PNG. */
+function pgm(c: Canvas): Uint8Array {
+  const d: Uint8ClampedArray = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  const head = new TextEncoder().encode(`P5\n${c.width} ${c.height}\n255\n`);
+  const out = new Uint8Array(head.length + c.width * c.height);
+  out.set(head);
+  for (let i = 0, j = head.length; i < d.length; i += 4, j++) out[j] = Math.round(0.3 * d[i]! + 0.5 * d[i + 1]! + 0.2 * d[i + 2]!);
+  return out;
+}
+
 function recognize(e: Engine, img: Canvas, dpi: number, rotation: OcrPage['rotation']) {
-  e.M.FS.writeFile('/input', img.toBuffer('image/png'));
+  e.M.FS.writeFile('/input', pgm(img));
   e.api.SetImageFile(1, 0);
   e.api.Recognize(null);
   let score = 0;
@@ -229,7 +229,7 @@ function marginNumber(e: Engine, img: Canvas, make: (w: number, h: number) => Ca
     for (const top of [img.height - band, 0]) {
       const c = make(img.width * k, band * k);
       c.getContext('2d').drawImage(img, 0, top, img.width, band, 0, 0, img.width * k, band * k);
-      e.M.FS.writeFile('/input', c.toBuffer('image/png'));
+      e.M.FS.writeFile('/input', pgm(c));
       e.api.SetImageFile(1, 0);
       e.api.Recognize(null);
       for (const l of tsvLines(String(e.api.GetTSVText(0)))) {

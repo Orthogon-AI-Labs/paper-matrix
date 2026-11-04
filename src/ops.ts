@@ -1,7 +1,6 @@
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { basename, dirname, join as joinPath, resolve } from 'node:path';
-import { OCR_DPI, OCR_ENGINE, ocrAvailable, ocrPage, type OcrPage } from './ocr.ts';
+import { OCR_DPI, OCR_ENGINE, ocrAvailable, type OcrPage } from './ocr.ts';
 import { canRender, readPdfText, renderPages, sha256, writePdf, type Canvas } from './pdf.ts';
+import { platform } from './platform.ts';
 import { STARTERS } from './starters.ts';
 import { suggestOwner, suggestType } from './suggest.ts';
 import {
@@ -35,32 +34,33 @@ export interface OpenResult {
 export async function open(dir: string, a: { files?: string[] } = {}): Promise<OpenResult> {
   const existing = await load(dir);
   const ws = existing ?? emptyWorkspace();
-  const names = a.files ?? (await readdir(dir, { withFileTypes: true }))
-    .filter(e => e.isFile() && /\.pdf$/i.test(e.name)).map(e => e.name).sort();
-  for (const f of names) if (basename(f) !== f) fail('bad_args', `"${f}" must be a file name in the workspace folder.`);
+  const { path } = platform();
+  const names = a.files ?? (await platform().readdir(dir))
+    .filter(e => e.file && /\.pdf$/i.test(e.name)).map(e => e.name).sort();
+  for (const f of names) if (path.basename(f) !== f) fail('bad_args', `"${f}" must be a file name in the workspace folder.`);
   const known = new Map(ws.sources.map(s => [s.file, s]));
   const added: string[] = [], changed: string[] = [], missing: string[] = [];
-  const fresh: { file: string; bytes: Uint8Array }[] = [];
+  const fresh: { file: string; bytes: Uint8Array; sha: string }[] = [];
   for (const file of names) {
     let bytes: Uint8Array;
     try {
-      bytes = await readFile(joinPath(dir, file));
+      bytes = await platform().readFile(path.join(dir, file));
     } catch {
       fail('source_missing', `Cannot read "${file}".`);
     }
-    const src = known.get(file);
-    if (!src) fresh.push({ file, bytes });
-    else if (src.sha256 !== sha256(bytes)) changed.push(file);
+    const src = known.get(file), sha = await sha256(bytes);
+    if (!src) fresh.push({ file, bytes, sha });
+    else if (src.sha256 !== sha) changed.push(file);
   }
   for (const s of ws.sources) {
     if (!names.includes(s.file) && !a.files) missing.push(s.file);
   }
   // Read all new files before changing anything, so one bad file adds nothing.
-  const read: { file: string; bytes: Uint8Array; pages: { text: string; printedNumber: number | null }[] }[] = [];
+  const read: { file: string; bytes: Uint8Array; sha: string; pages: { text: string; printedNumber: number | null }[] }[] = [];
   for (const f of fresh) read.push({ ...f, pages: await readPdfText(f.bytes, f.file) });
   // OCR pages with no text layer now, so their printed page numbers are known and later reads hit the cache.
   const scans = read.map(f => ({
-    file: f.file, bytes: f.bytes, sha: sha256(f.bytes),
+    file: f.file, bytes: f.bytes, sha: f.sha,
     indexes: f.pages.flatMap((p, i) => (hasTextLayer(p.text) ? [] : [i])),
   })).filter(t => t.indexes.length);
   let scanned: OpenResult['scanned'];
@@ -80,7 +80,7 @@ export async function open(dir: string, a: { files?: string[] } = {}): Promise<O
   const apply = (w: Workspace) => {
     for (const f of read) {
       if (w.sources.some(s => s.file === f.file)) continue; // added by someone else while we read
-      w.sources.push({ file: f.file, sha256: sha256(f.bytes), pageCount: f.pages.length });
+      w.sources.push({ file: f.file, sha256: f.sha, pageCount: f.pages.length });
       const ids = f.pages.map((p, i) => {
         const id = `${f.file}#${i + 1}`;
         w.pages.push({ id, source: f.file, index: i, printedNumber: p.printedNumber, excluded: false });
@@ -453,7 +453,7 @@ interface PageContent {
 function ocrMissingNote(): string | undefined {
   if (!canRender()) return 'Scanned page: rendering is not installed (npm install @napi-rs/canvas), so OCR cannot run.';
   if (!ocrAvailable()) {
-    return process.env.PAPERMATRIX_OCR === 'off'
+    return platform().ocrMissing() === 'off'
       ? 'Scanned page: OCR is turned off (PAPERMATRIX_OCR=off). Look at it with render-page.'
       : 'Scanned page: the OCR packages are missing (npm install tesseract.js-core@7 @tesseract.js-data/eng@1). Look at it with render-page.';
   }
@@ -464,7 +464,7 @@ type OcrCache = { engine: string; pages: Record<string, OcrPage> };
 
 async function readOcrCache(dir: string): Promise<OcrCache> {
   try {
-    const c = JSON.parse(await readFile(joinPath(dir, OCR_CACHE), 'utf8')) as OcrCache;
+    const c = JSON.parse(await platform().readText(platform().path.join(dir, OCR_CACHE))) as OcrCache;
     if (c.engine === OCR_ENGINE && c.pages && typeof c.pages === 'object') return c;
   } catch {
     // missing or unreadable: start over
@@ -485,17 +485,13 @@ async function ocrSources(dir: string, todo: { file: string; bytes: Uint8Array; 
     });
     if (!missing.length) continue;
     await renderPages(t.bytes, t.file, missing, OCR_DPI, async (i, canvas, make, dpi) => {
-      const page = await ocrPage(canvas, make, dpi);
+      const page = await platform().ocrPage(canvas, make, dpi);
       cache.pages[`${t.sha}:${i}`] = page;
       out.set(`${t.sha}:${i}`, page);
       added = true;
     });
   }
-  if (added) {
-    const path = joinPath(dir, OCR_CACHE), tmp = `${path}.${process.pid}.tmp`;
-    await writeFile(tmp, JSON.stringify(cache) + '\n', 'utf8');
-    await rename(tmp, path);
-  }
+  if (added) await platform().writeFile(platform().path.join(dir, OCR_CACHE), JSON.stringify(cache) + '\n');
   return out;
 }
 
@@ -714,20 +710,21 @@ export interface ExportArgs {
  */
 export async function exportPdfs(dir: string, a: ExportArgs = {}) {
   const ws = await loadOrFail(dir);
-  const out = resolve(dir, a.out ?? 'papermatrix-export');
+  const { path } = platform();
+  const out = path.resolve(dir, a.out ?? 'papermatrix-export');
   const docs = ordered(ws);
   const unconfirmed = docs.filter(d => d.status === 'suggested');
   if (unconfirmed.length && !a.allowSuggested) {
     fail('unconfirmed', `Some labels are only suggestions: ${unconfirmed.map(d => d.id).join(', ')}. Confirm them, or export with allowSuggested.`);
   }
   const pages = pageMap(ws);
-  const sourcePaths = new Set(ws.sources.map(s => resolve(dir, s.file)));
+  const sourcePaths = new Set(ws.sources.map(s => path.resolve(dir, s.file)));
   const bytes = new Map<string, Uint8Array>();
   for (const s of ws.sources) bytes.set(s.file, await readSource(dir, s));
 
   const groups = a.perPerson ? ws.people.map(p => ({ name: `${slug(p.name)}.pdf`, people: [p] })) : [{ name: 'papermatrix.pdf', people: ws.people }];
   if (new Set(groups.map(g => g.name)).size !== groups.length) fail('bad_args', 'Two people share a file name; rename one.');
-  await mkdir(out, { recursive: true });
+  await platform().mkdir(out);
   const files = [];
   for (const g of groups) {
     const manifest: { page: string; doc: string; person: string; type: string }[] = [];
@@ -746,10 +743,10 @@ export async function exportPdfs(dir: string, a: ExportArgs = {}) {
       const pg = pages.get(m.page)!;
       return { bytes: bytes.get(pg.source)!, file: pg.source, index: pg.index };
     }));
-    const path = joinPath(out, g.name);
-    if (sourcePaths.has(path)) fail('bad_args', `Refusing to overwrite source file ${path}.`);
-    await writeFile(path, pdf);
-    files.push({ file: path, pages: manifest });
+    const file = path.join(out, g.name);
+    if (sourcePaths.has(file)) fail('bad_args', `Refusing to overwrite source file ${file}.`);
+    await platform().writeFile(file, pdf);
+    files.push({ file, pages: manifest });
   }
   const left = (s: Doc['status']) => docs.filter(d => d.status === s).map(d => d.id);
   return { files, skipped: { unsorted: left('unsorted'), excluded: left('excluded') } };
@@ -768,15 +765,13 @@ export async function undo(dir: string) {
   });
 }
 
-/** Rendering pages to PNG needs a canvas package; it is left out of milestone 1. */
 const RENDERS = '.papermatrix-renders';
 
 /**
- * Render one page to a PNG file on this machine (default `<dir>/.papermatrix-renders/<page>.png`), so a person or a
- * vision-capable agent can look at it. Scans that OCR found sideways or upside down are turned upright unless
- * `rotate` is given (degrees clockwise).
+ * Render one page to PNG bytes. Scans that OCR found sideways or upside down are turned upright unless `rotate` is
+ * given (degrees clockwise).
  */
-export async function renderPage(dir: string, a: { page: string; dpi?: number; rotate?: number; out?: string }) {
+export async function renderPageImage(dir: string, a: { page: string; dpi?: number; rotate?: number }) {
   const ws = await loadOrFail(dir);
   if (typeof a.page !== 'string' || !a.page.includes('#')) fail('bad_args', 'Give one page, e.g. "scan.pdf#3".');
   const [id] = resolvePages(ws, [a.page]);
@@ -786,9 +781,7 @@ export async function renderPage(dir: string, a: { page: string; dpi?: number; r
   if (!(dpi >= 36 && dpi <= 300)) fail('bad_args', 'dpi must be between 36 and 300.');
   if (a.rotate !== undefined && ![0, 90, 180, 270].includes(a.rotate)) fail('bad_args', 'rotate must be 0, 90, 180 or 270.');
   const rotate = a.rotate ?? (await readOcrCache(dir)).pages[`${src.sha256}:${page.index}`]?.rotation ?? 0;
-  const out = resolve(dir, a.out ?? joinPath(RENDERS, `${id!.replace(/[^\w.-]+/g, '_')}.png`));
-  if (!/\.png$/i.test(out)) fail('bad_args', 'out must end in .png.');
-  let png: Buffer | undefined, width = 0, height = 0;
+  let png: Uint8Array | undefined, width = 0, height = 0;
   await renderPages(await readSource(dir, src), src.file, [page.index], dpi, async (_i, canvas, make) => {
     let img: Canvas = canvas;
     if (rotate) {
@@ -799,10 +792,24 @@ export async function renderPage(dir: string, a: { page: string; dpi?: number; r
       x.rotate((rotate * Math.PI) / 180);
       x.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
     }
-    png = img.toBuffer('image/png');
+    png = await platform().toPng(img);
     ({ width, height } = img);
   });
-  await mkdir(dirname(out), { recursive: true });
-  await writeFile(out, png!);
-  return { page: id!, file: out, width, height, dpi, rotated: rotate, bytes: png!.length };
+  return { page: id!, png: png!, width, height, dpi, rotated: rotate };
+}
+
+/**
+ * Render one page to a PNG file on this machine (default `<dir>/.papermatrix-renders/<page>.png`), so a person or a
+ * vision-capable agent can look at it. Scans that OCR found sideways or upside down are turned upright unless
+ * `rotate` is given (degrees clockwise).
+ */
+export async function renderPage(dir: string, a: { page: string; dpi?: number; rotate?: number; out?: string }) {
+  const { path } = platform();
+  if (typeof a.page !== 'string' || !a.page.includes('#')) fail('bad_args', 'Give one page, e.g. "scan.pdf#3".');
+  if (a.out !== undefined && !/\.png$/i.test(a.out)) fail('bad_args', 'out must end in .png.');
+  const r = await renderPageImage(dir, a);
+  const out = path.resolve(dir, a.out ?? path.join(RENDERS, `${r.page.replace(/[^\w.-]+/g, '_')}.png`));
+  await platform().mkdir(path.dirname(out));
+  await platform().writeFile(out, r.png);
+  return { page: r.page, file: out, width: r.width, height: r.height, dpi: r.dpi, rotated: r.rotated, bytes: r.png.length };
 }

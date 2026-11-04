@@ -5,6 +5,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import '../src/platform-node.ts';
 import { OCR_DPI, ocrPage } from '../src/ocr.ts';
 import { renderPages } from '../src/pdf.ts';
 import { CAPTURES, makeScanPdf } from '../test/scan.ts';
