@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "site", "runtimeExecutable": "node", "runtimeArgs": ["scripts/site-server.ts", "site-dist", "4890"], "port": 4890 }
+  ]
+}

@@ -50,6 +50,14 @@ describe('local UI server', () => {
     assert.match(r.body.toString(), /<title>PaperMatrix<\/title>/);
     assert.match(r.headers['content-security-policy']!, /default-src 'none'.*connect-src 'self'/);
     assert.doesNotMatch(r.body.toString(), /https?:\/\/(?!x\b)/, 'no outside URLs in the page');
+    const csp = r.headers['content-security-policy']!;
+    assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|https?:/, 'no inline script or style, no other origins');
+    assert.doesNotMatch(r.body.toString(), /<script>|\sstyle=|\son[a-z]+=/, 'nothing inline for the policy to block');
+    for (const f of ['/app.js', '/dom.js', '/backend.js', '/style.css']) {
+      const x = await req(dir, 'GET', f, { headers: { 'x-papermatrix-token': '' } });
+      assert.equal(x.status, 200, f);
+      assert.doesNotMatch(x.body.toString(), /https?:\/\/(?!x\b)/, `no outside URLs in ${f}`);
+    }
   });
 
   test('refuses other hosts, other sites and a wrong token', async () => {

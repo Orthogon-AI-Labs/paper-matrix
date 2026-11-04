@@ -43,6 +43,8 @@
     "test": "tsc && node --import ./test/no-network.ts --test test/*.test.ts",
     "prepack": "tsc -p tsconfig.build.json",
     "eval:agent": "node eval/run.ts",
-    "bench:ocr": "node --import ./test/no-network.ts eval/ocr-bench.ts"
+    "bench:ocr": "node --import ./test/no-network.ts eval/ocr-bench.ts",
+    "build:site": "node scripts/build-site.ts",
+    "site": "node scripts/build-site.ts && node scripts/site-server.ts site-dist 4890"
   }
 }

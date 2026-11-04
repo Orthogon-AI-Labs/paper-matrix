@@ -4,107 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PaperMatrix</title>
-<style>
-:root {
-  --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e2e0da;
-  --accent: #2f5fd0; --accent-soft: #e6edfb; --ok: #227a4b; --ok-soft: #e3f3ea;
-  --warn: #9a6400; --warn-soft: #fbf0da; --bad: #b3261e; --bad-soft: #fbe5e3; --drop: #d6e2fb;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #161615; --panel: #1f1f1d; --ink: #ecebe7; --muted: #a09e98; --line: #34332f;
-    --accent: #7ea2f2; --accent-soft: #24314f; --ok: #6cc596; --ok-soft: #1b3326;
-    --warn: #e2b354; --warn-soft: #3a2f17; --bad: #f08a80; --bad-soft: #3d1f1c; --drop: #2b3b60;
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-button, select { font: inherit; color: inherit; }
-button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
-button:hover:not(:disabled) { border-color: var(--accent); }
-button:disabled { opacity: .45; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
-header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
-header h1 { font-size: 16px; margin: 0; }
-header .dir { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
-header .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
-.stats { display: flex; gap: 6px; flex-wrap: wrap; }
-.chip { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 12px; background: var(--line); white-space: nowrap; }
-.chip.ok { background: var(--ok-soft); color: var(--ok); }
-.chip.warn { background: var(--warn-soft); color: var(--warn); }
-.chip.bad { background: var(--bad-soft); color: var(--bad); }
-.layout { display: grid; grid-template-columns: 280px 1fr; gap: 12px; padding: 12px 16px; align-items: start; }
-.layout.with-drawer { grid-template-columns: 260px 1fr minmax(420px, 34vw); }
-@media (max-width: 1100px) {
-  .layout, .layout.with-drawer { grid-template-columns: 1fr; }
-  /* Narrow window: the document opens over the grid instead of below it. */
-  aside#drawer { position: fixed; inset: 8px; top: 8px; max-height: none; z-index: 15; box-shadow: 0 8px 40px rgb(0 0 0 / .35); }
-  .pageview img { max-width: 720px; margin: 0 auto; }
-}
-section, aside { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-width: 0; }
-h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-.hint { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
-.tray { min-height: 80px; display: flex; flex-direction: column; gap: 8px; border-radius: 8px; }
-.grid-wrap { overflow-x: auto; }
-table { border-collapse: separate; border-spacing: 0; width: 100%; }
-th, td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); vertical-align: top; padding: 6px; }
-th { background: var(--panel); font-size: 12px; text-align: left; position: sticky; top: 0; }
-thead th { min-width: 150px; }
-tbody th { min-width: 130px; left: 0; z-index: 1; }
-th .role { display: block; color: var(--muted); font-weight: 400; }
-td.cell { min-width: 150px; height: 64px; }
-td.cell.needed:not(.has) { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--bad-soft) 6px 12px); }
-td.cell.needed::after { content: "needed"; color: var(--bad); font-size: 11px; }
-td.cell.needed.has::after { content: none; }
-.drop-on { outline: 2px dashed var(--accent); outline-offset: -3px; background: var(--drop) !important; }
-.card { border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: var(--bg); cursor: grab; margin-bottom: 6px; }
-.card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
-.card .top { display: flex; justify-content: space-between; gap: 6px; align-items: center; font-size: 12px; }
-.card .thumbs { display: flex; gap: 4px; margin: 6px 0 4px; flex-wrap: wrap; }
-.thumb { width: 44px; height: 57px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel) center/cover no-repeat; position: relative; cursor: grab; flex: none; }
-.thumb.excluded { opacity: .35; }
-.thumb .n { position: absolute; right: 1px; bottom: 1px; font-size: 9px; background: var(--panel); border-radius: 3px; padding: 0 2px; }
-.card .why { font-size: 11px; color: var(--muted); }
-.card .confirm { padding: 1px 8px; font-size: 12px; }
-aside { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; }
-aside .row { display: grid; grid-template-columns: 56px 1fr; gap: 6px; align-items: center; margin-bottom: 6px; }
-aside .row label { color: var(--muted); font-size: 12px; }
-aside .btns { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
-.pageview { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
-.pageview img { width: 100%; border: 1px solid var(--line); border-radius: 4px; background: #fff; display: block; cursor: zoom-in; }
-#viewer { position: fixed; inset: 0; z-index: 20; background: rgb(18 18 18 / .97); display: flex; flex-direction: column; }
-#viewer[hidden] { display: none; }
-#viewer .vbar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; color: #fff; font-size: 13px; }
-#viewer .vbar b { margin-right: auto; }
-#viewer .vbar button { background: rgb(255 255 255 / .12); color: #fff; border-color: rgb(255 255 255 / .25); }
-#viewer .stage { flex: 1; overflow: auto; display: grid; place-items: center; padding: 8px; }
-#viewer img { max-width: 100%; max-height: calc(100vh - 70px); background: #fff; cursor: zoom-in; transition: transform .1s; }
-#viewer.zoom img { max-width: none; max-height: none; width: min(1700px, 220vw); cursor: zoom-out; }
-.pageview .bar { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin: 4px 0; font-size: 12px; }
-.pageview .bar b { margin-right: auto; }
-.pageview .bar button { padding: 2px 7px; font-size: 12px; }
-pre.text { white-space: pre-wrap; font-size: 11px; background: var(--bg); border-radius: 6px; padding: 6px; max-height: 220px; overflow: auto; }
-details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin: 8px 0; }
-.issues li { margin-bottom: 4px; font-size: 12px; }
-#toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; max-width: min(90vw, 640px); font-size: 13px; display: none; z-index: 10; }
-#toast.bad { background: var(--bad); color: #fff; }
-.empty { color: var(--muted); font-size: 12px; padding: 8px; }
-.notice { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
-.notice > div { max-width: 520px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px 28px; }
-.notice h1 { font-size: 20px; margin: 0 0 10px; }
-.notice p { margin: 0 0 10px; font-size: 15px; }
-.notice code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: 14px; }
-dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); max-width: 520px; }
-dialog::backdrop { background: rgb(0 0 0 / .3); }
-</style>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
 </head>
 <body>
+<main id="start" hidden></main>
 <header>
   <h1>PaperMatrix</h1>
   <span class="dir" id="dir"></span>
+  <span class="mode" id="mode"></span>
   <span class="stats" id="stats"></span>
   <span class="actions">
+    <span id="extra"></span>
+    <button id="setup" title="Who the paperwork is for (rows) and which documents you expect (columns)">People and types…</button>
     <button id="suggest" title="Local name and keyword matching; results are suggestions">Suggest labels</button>
     <button id="order" title="Put pages in order using their printed page numbers">Order pages</button>
     <button id="undo" title="Undo the last change (Ctrl/⌘+Z)">Undo</button>
@@ -123,14 +36,24 @@ dialog::backdrop { background: rgb(0 0 0 / .3); }
   <aside id="drawer" hidden></aside>
 </div>
 <dialog id="exportDlg">
-  <h3 style="margin-top:0">Export</h3>
+  <h3>Export</h3>
   <p class="hint" id="exportNote"></p>
   <label><input type="checkbox" id="perPerson"> One PDF per person</label><br>
   <label><input type="checkbox" id="allowSuggested"> Include labels that are only suggestions</label>
   <pre class="text" id="exportOut" hidden></pre>
-  <div class="btns" style="display:flex;gap:6px;justify-content:flex-end;margin-top:12px">
+  <div class="downloads" id="exportLinks"></div>
+  <div class="dbtns">
     <button id="exportCancel">Close</button><button class="primary" id="exportGo">Export</button>
   </div>
+</dialog>
+<dialog id="setupDlg">
+  <h3>People and document types</h3>
+  <p class="hint">People are the grid’s rows and document types its columns. Labels stay on people and types you keep.</p>
+  <label class="field">People, one per line as <i>Name: role</i> (for example tenant, guarantor, employee)
+    <textarea id="peopleIn" rows="5" placeholder="Ana Ruiz: tenant&#10;Ben Okafor: guarantor"></textarea></label>
+  <label class="field">Document types, one per line <select id="starterIn"></select>
+    <textarea id="typesIn" rows="8" placeholder="Photo ID&#10;Pay stub&#10;Bank statement"></textarea></label>
+  <div class="dbtns"><button id="setupCancel">Cancel</button><button class="primary" id="setupGo">Save</button></div>
 </dialog>
 <div id="viewer" hidden>
   <div class="vbar">
@@ -144,344 +67,5 @@ dialog::backdrop { background: rgb(0 0 0 / .3); }
   <div class="stage" id="vStage"><img id="vImg" alt=""></div>
 </div>
 <div id="toast"></div>
-<script>
-'use strict';
-const TOKEN = location.hash.slice(1);
-const $ = id => document.getElementById(id);
-let state = null, version = '', selected = null;
-const thumbs = new Map();
-
-function el(tag, props = {}, ...kids) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'class') e.className = v;
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k === 'text') e.textContent = v;
-    else if (v !== undefined && v !== false) e.setAttribute(k, v === true ? '' : v);
-  }
-  for (const k of kids.flat()) if (k != null) e.append(k);
-  return e;
-}
-
-function toast(msg, bad = false) {
-  const t = $('toast');
-  if (!t) return; // the page was replaced by a notice
-  t.textContent = msg; t.className = bad ? 'bad' : ''; t.style.display = 'block';
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.style.display = 'none'), bad ? 6000 : 2500);
-}
-
-async function api(path, body) {
-  const r = await fetch(path, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'x-papermatrix-token': TOKEN, ...(body ? { 'content-type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const j = await r.json();
-  if (r.status === 401) stop('wrong');
-  if (!r.ok) throw new Error(j.error?.message ?? r.statusText);
-  return j;
-}
-
-async function op(name, args = {}, quiet = false) {
-  try {
-    const r = await api('/api/op', { op: name, args });
-    await refresh();
-    if (!quiet) toast(done(name, r));
-    return r;
-  } catch (e) {
-    toast(e.message, true);
-  }
-}
-const done = (name, r) => ({
-  label: 'Moved.', confirm: `Confirmed ${r.confirmed?.length ?? 0} label(s).`, split: 'Split.', join: 'Joined.',
-  move: 'Page moved.', reorder: 'Reordered.', exclude: 'Left out.', restore: 'Restored.', undo: 'Undone.',
-  order_by_page_number: 'Pages ordered by their printed numbers.', suggest_labels: 'Suggestions added. Check them, then confirm.',
-}[name] ?? 'Done.');
-
-// ---------- data helpers ----------
-const docOf = id => state.ws.documents.find(d => d.id === id);
-const pageOf = id => state.ws.pages.find(p => p.id === id);
-const person = id => state.ws.people.find(p => p.id === id);
-const typeOf = id => state.ws.docTypes.find(t => t.id === id);
-const ordered = () => state.ws.order.map(docOf).filter(Boolean);
-function why(d) {
-  const ls = [d.owner, d.type].filter(Boolean);
-  if (!ls.length) return 'no labels yet';
-  if (ls.every(l => l.confirmed)) return ls.every(l => l.source === 'person') ? 'set by you' : 'confirmed';
-  const s = ls.find(l => !l.confirmed);
-  return `suggested by ${s.source === 'rule' ? 'local rules' : 'agent'}${s.confidence < 1 ? ` (${Math.round(s.confidence * 100)}%)` : ''}`;
-}
-
-// ---------- thumbnails ----------
-let inflight = 0;
-const queue = [];
-function thumb(page, dpi, img) {
-  const key = `${page}@${dpi}`;
-  const set = url => (img.tagName === 'IMG' ? (img.src = url) : (img.style.backgroundImage = `url(${url})`));
-  if (thumbs.has(key)) return thumbs.get(key).then(set);
-  const p = new Promise(ok => queue.push(ok)).then(async () => {
-    try {
-      const r = await fetch(`/api/page.png?page=${encodeURIComponent(page)}&dpi=${dpi}`, { headers: { 'x-papermatrix-token': TOKEN } });
-      if (r.status === 401) stop('wrong');
-      if (!r.ok) throw new Error((await r.json()).error?.message);
-      return URL.createObjectURL(await r.blob());
-    } finally { inflight--; pump(); }
-  });
-  thumbs.set(key, p);
-  pump();
-  return p.then(set, () => thumbs.delete(key));
-}
-function pump() { while (inflight < 3 && queue.length) { inflight++; queue.shift()(); } }
-
-// ---------- drag and drop ----------
-let dragging = null;
-function draggable(node, what) {
-  node.draggable = true;
-  node.addEventListener('dragstart', e => { dragging = what; e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); });
-  node.addEventListener('dragend', () => (dragging = null));
-}
-function dropzone(node, onDrop, accepts = () => true) {
-  node.addEventListener('dragover', e => { if (dragging && accepts(dragging)) { e.preventDefault(); e.stopPropagation(); node.classList.add('drop-on'); } });
-  node.addEventListener('dragleave', () => node.classList.remove('drop-on'));
-  node.addEventListener('drop', e => {
-    e.preventDefault(); e.stopPropagation(); node.classList.remove('drop-on');
-    const d = dragging; dragging = null;
-    if (d && accepts(d)) onDrop(d);
-  });
-}
-function dropOnCell(owner, type) {
-  return d => d.page
-    ? op('label', { pages: [d.page], owner, type })
-    : op('label', { docs: [d.doc], owner, type });
-}
-
-// ---------- rendering ----------
-function card(d) {
-  const st = d.status === 'confirmed' ? ['ok', 'confirmed'] : d.status === 'suggested' ? ['warn', 'check me'] : d.status === 'excluded' ? ['', 'left out'] : ['bad', 'unsorted'];
-  const c = el('div', { class: `card${selected === d.id ? ' selected' : ''}`, onclick: () => select(d.id), title: 'Click to open; drag to a cell',
-    role: 'button', tabindex: '0', 'aria-label': `Document ${d.id}, ${d.pages.length} page${d.pages.length === 1 ? '' : 's'}, ${why(d)}`,
-    onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(d.id); } } },
-    el('div', { class: 'top' },
-      el('span', {}, el('b', { text: d.id }), ` · ${d.pages.length} page${d.pages.length === 1 ? '' : 's'}`),
-      d.status === 'suggested'
-        ? el('button', { class: 'confirm', text: '✓ Confirm', title: 'These labels are right', onclick: e => { e.stopPropagation(); op('confirm', { docs: [d.id] }); } })
-        : el('span', { class: `chip ${st[0]}`, text: st[1] })),
-    el('div', { class: 'thumbs' }, d.pages.slice(0, 6).map(pid => {
-      const p = pageOf(pid);
-      const t = el('div', { class: `thumb${p.excluded ? ' excluded' : ''}`, title: `${pid}${p.printedNumber ? ` (printed page ${p.printedNumber})` : ''} — click to see it large; drag to move this page alone` },
-        el('span', { class: 'n', text: pid.split('#')[1] }));
-      thumb(pid, 36, t);
-      t.addEventListener('click', e => { e.stopPropagation(); view(d.pages, d.pages.indexOf(pid)); });
-      draggable(t, { page: pid });
-      return t;
-    }), d.pages.length > 6 ? el('span', { class: 'why', text: `+${d.pages.length - 6}` }) : null),
-    el('div', { class: 'why', text: d.status === 'unsorted' && (d.owner || d.type)
-      ? `${d.owner ? person(d.owner.value)?.name : '?'} · ${d.type ? typeOf(d.type.value)?.name : '?'} — ${why(d)}`
-      : why(d) }));
-  draggable(c, { doc: d.id });
-  dropzone(c, x => op('move', { pages: [x.page], to: d.id }), x => x.page && !d.pages.includes(x.page));
-  return c;
-}
-
-function render() {
-  const { ws } = state;
-  const check = { issues: state.check.issues ?? [] };
-  $('dir').textContent = state.dir; $('dir').title = state.dir;
-  const docs = ordered();
-  const n = s => docs.filter(d => d.status === s).length;
-  $('stats').replaceChildren(
-    el('span', { class: 'chip ok', text: `${n('confirmed')} confirmed` }),
-    el('span', { class: 'chip warn', text: `${n('suggested')} to check` }),
-    el('span', { class: 'chip bad', text: `${n('unsorted')} unsorted` }),
-    el('span', { class: 'chip', text: `${n('excluded')} left out` }));
-  $('undo').disabled = !ws.canUndo;
-
-  const tray = $('tray');
-  const unsorted = docs.filter(d => d.status === 'unsorted');
-  tray.replaceChildren(...(unsorted.length ? unsorted.map(card) : [el('div', { class: 'empty', text: 'Nothing unsorted.' })]));
-  const out = docs.filter(d => d.status === 'excluded');
-  $('leftOut').replaceChildren(...(out.length ? out.map(card) : [el('div', { class: 'empty', text: 'Nothing left out.' })]));
-  $('leftOutBox').querySelector('summary').textContent = `Left out (${out.length})`;
-  $('issues').replaceChildren(...(check.issues.length ? check.issues.map(i => el('li', { text: i.message })) : [el('li', { text: 'No issues: ready to export.' })]));
-
-  if (!ws.people.length || !ws.docTypes.length) {
-    $('grid').replaceChildren(el('p', { class: 'empty', text: 'Set the people and document types first, e.g. papermatrix set-people "Ana Ruiz:tenant" and papermatrix set-doc-types --starter rentals, or ask your agent.' }));
-  } else {
-    const table = el('table', {},
-      el('thead', {}, el('tr', {}, el('th', { text: '' }), ws.docTypes.map(t => el('th', { text: t.name })))),
-      el('tbody', {}, ws.people.map(p => el('tr', {},
-        el('th', {}, p.name, el('span', { class: 'role', text: p.role })),
-        ws.docTypes.map(t => {
-          const inCell = docs.filter(d => (d.status === 'confirmed' || d.status === 'suggested') && d.owner?.value === p.id && d.type?.value === t.id);
-          const td = el('td', { class: `cell${t.requiredFor?.includes(p.role) ? ' needed' : ''}${inCell.length ? ' has' : ''}`, title: `${p.name} · ${t.name}` }, inCell.map(card));
-          dropzone(td, dropOnCell(p.id, t.id));
-          return td;
-        })))));
-    $('grid').replaceChildren(table);
-  }
-  renderDrawer();
-}
-
-function renderDrawer() {
-  const drawer = $('drawer');
-  const d = selected && docOf(selected);
-  $('layout').classList.toggle('with-drawer', !!d);
-  drawer.hidden = !d;
-  if (!d) return;
-  const { ws } = state;
-  const sel = (field, list, cur) => el('select', { 'aria-label': field === 'owner' ? 'Whose document' : 'Document type', onchange: e => op('label', { docs: [d.id], [field]: e.target.value || null }) },
-    el('option', { value: '', text: '— none —' }),
-    list.map(x => el('option', { value: x.id, text: field === 'owner' ? `${x.name} (${x.role})` : x.name, selected: cur?.value === x.id })));
-  const others = ordered().filter(x => x.id !== d.id && x.status !== 'excluded');
-  drawer.replaceChildren(
-    el('div', { class: 'top', style: 'display:flex;justify-content:space-between;align-items:center' },
-      el('h2', { style: 'margin:0', text: `Document ${d.id}` }),
-      el('button', { text: '✕', title: 'Close', onclick: () => select(null) })),
-    el('p', { class: 'hint', text: why(d) }),
-    el('div', { class: 'row' }, el('label', { text: 'Whose' }), sel('owner', ws.people, d.owner)),
-    el('div', { class: 'row' }, el('label', { text: 'What' }), sel('type', ws.docTypes, d.type)),
-    el('div', { class: 'btns' },
-      el('button', { class: 'primary', text: '✓ Confirm', disabled: d.status !== 'suggested', onclick: () => op('confirm', { docs: [d.id] }) }),
-      el('button', { text: 'Unsort', disabled: !d.owner && !d.type, onclick: () => op('label', { docs: [d.id], owner: null, type: null }) }),
-      d.status === 'excluded'
-        ? el('button', { text: 'Restore', onclick: () => op('restore', { docs: [d.id] }) })
-        : el('button', { text: 'Leave out', title: 'Not part of anyone’s paperwork. Nothing is deleted.', onclick: () => op('exclude', { docs: [d.id], reason: 'left out in UI' }) }),
-      others.length ? el('select', { 'aria-label': 'Join with another document', onchange: e => e.target.value && op('join', { docs: [d.id, e.target.value] }) },
-        el('option', { value: '', text: 'Join with…' }), others.map(x => el('option', { value: x.id, text: `${x.id} (${x.pages.length} p)` }))) : null),
-    ...d.pages.map((pid, i) => {
-      const p = pageOf(pid);
-      const img = el('img', { alt: pid, loading: 'lazy' });
-      thumb(pid, 80, img);
-      const text = el('pre', { class: 'text', hidden: true });
-      const move = k => { const pages = [...d.pages]; [pages[i], pages[i + k]] = [pages[i + k], pages[i]]; op('reorder', { doc: d.id, pages }, true); };
-      const v = el('div', { class: 'pageview' },
-        el('div', { class: 'bar' },
-          el('b', { text: `${pid}${p.printedNumber ? ` · printed p. ${p.printedNumber}` : ''}${p.excluded ? ' · left out' : ''}` }),
-          el('button', { text: '↑', title: 'Move up', disabled: i === 0, onclick: () => move(-1) }),
-          el('button', { text: '↓', title: 'Move down', disabled: i === d.pages.length - 1, onclick: () => move(1) }),
-          el('button', { text: 'Split here', title: 'Start a new document at this page', disabled: i === 0, onclick: () => op('split', { doc: d.id, at: pid }) }),
-          p.excluded
-            ? el('button', { text: 'Restore', onclick: () => op('restore', { pages: [pid] }) })
-            : el('button', { text: 'Leave out', onclick: () => op('exclude', { pages: [pid], reason: 'left out in UI' }) }),
-          el('button', { text: '⟳', title: 'Turn the picture (view only)', onclick: () => {
-            img.dataset.turn = (Number(img.dataset.turn ?? 0) + 90) % 360;
-            img.style.transform = `rotate(${img.dataset.turn}deg)`;
-            img.style.margin = img.dataset.turn % 180 ? '15% 0' : '';
-          } }),
-          el('button', { text: 'Text', title: 'Show the page text (OCR for scans)', onclick: async () => {
-            if (text.hidden && !text.textContent) {
-              try { text.textContent = (await api('/api/op', { op: 'text', args: { pages: [pid] } })).pages[0].text || '(no text)'; }
-              catch (e) { text.textContent = e.message; }
-            }
-            text.hidden = !text.hidden;
-          } })),
-        img, text);
-      img.addEventListener('click', () => view(d.pages, i));
-      draggable(img, { page: pid });
-      return v;
-    }));
-}
-
-function select(id) { selected = id; render(); }
-
-// ---------- large page viewer ----------
-let viewing = null;
-function view(pages, i) {
-  viewing = { pages, i, turn: 0 };
-  $('viewer').hidden = false; $('viewer').classList.remove('zoom');
-  showPage();
-}
-function showPage() {
-  const { pages, i, turn } = viewing, pid = pages[i], p = pageOf(pid);
-  $('vTitle').textContent = `${pid}${p?.printedNumber ? ` · printed p. ${p.printedNumber}` : ''} — page ${i + 1} of ${pages.length}`;
-  $('vPrev').disabled = i === 0; $('vNext').disabled = i === pages.length - 1;
-  const img = $('vImg');
-  img.style.transform = turn ? `rotate(${turn}deg)` : '';
-  img.removeAttribute('src');
-  thumb(pid, 150, img);
-}
-const step = k => { if (viewing && viewing.pages[viewing.i + k]) { viewing.i += k; viewing.turn = 0; showPage(); } };
-const closeViewer = () => { viewing = null; $('viewer').hidden = true; };
-$('vPrev').onclick = () => step(-1);
-$('vNext').onclick = () => step(1);
-$('vTurn').onclick = () => { viewing.turn = (viewing.turn + 90) % 360; showPage(); };
-$('vZoom').onclick = $('vImg').onclick = () => $('viewer').classList.toggle('zoom');
-$('vClose').onclick = closeViewer;
-$('vStage').addEventListener('click', e => { if (e.target === e.currentTarget) closeViewer(); });
-
-async function refresh() {
-  const s = await api(`/api/state?v=${version}`);
-  if (s.same) return;
-  if (!s.open) {
-    $('grid').replaceChildren(el('p', { class: 'empty' }, 'This folder is not open yet. ', el('button', { text: 'Open it', onclick: async () => { await api('/api/open', {}); refresh(); } })));
-    return;
-  }
-  state = s; version = s.version;
-  if (selected && !docOf(selected)) selected = null;
-  render();
-}
-
-// ---------- wiring ----------
-dropzone($('tray'), d => d.page ? op('move', { pages: [d.page], to: 'new' }) : op('label', { docs: [d.doc], owner: null, type: null }));
-$('suggest').onclick = () => op('suggest_labels');
-$('order').onclick = () => op('order_by_page_number');
-$('undo').onclick = () => op('undo');
-document.addEventListener('keydown', e => {
-  if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); op('undo'); }
-  if (viewing) {
-    if (e.key === 'Escape') closeViewer();
-    else if (e.key === 'ArrowLeft') step(-1);
-    else if (e.key === 'ArrowRight') step(1);
-    return;
-  }
-  if (e.key === 'Escape' && selected) select(null);
-});
-$('exportBtn').onclick = () => {
-  const toCheck = ordered().filter(d => d.status === 'suggested').length;
-  $('exportNote').textContent = toCheck
-    ? `${toCheck} document(s) still have suggested labels. Confirm them first, or tick the box to include them.`
-    : 'Writes ordered PDFs to papermatrix-export/ in this folder. Unsorted documents and left-out pages are not included.';
-  $('exportOut').hidden = true;
-  $('exportDlg').showModal();
-};
-$('exportCancel').onclick = () => $('exportDlg').close();
-$('exportGo').onclick = async () => {
-  try {
-    const r = await api('/api/op', { op: 'export', args: { perPerson: $('perPerson').checked, allowSuggested: $('allowSuggested').checked } });
-    $('exportOut').textContent = r.files.map(f => `${f.file} (${f.pages.length} pages)`).join('\n') || 'Nothing to export yet.';
-  } catch (e) {
-    $('exportOut').textContent = e.message;
-  }
-  $('exportOut').hidden = false;
-};
-
-/** Replace the page with a plain explanation when it cannot work: no code, a wrong or old code, or no server. */
-let poll;
-function stop(why) {
-  clearInterval(poll);
-  const lead = {
-    missing: 'This link is missing its secret code.',
-    wrong: 'This link’s secret code is wrong or out of date. PaperMatrix makes a new code each time it starts.',
-    gone: 'PaperMatrix has stopped, so this page can’t reach your files.',
-  }[why];
-  document.body.replaceChildren(el('main', { class: 'notice' }, el('div', {},
-    el('h1', { text: 'Open PaperMatrix from your folder' }),
-    el('p', { text: lead }),
-    el('p', {}, 'In the folder you want to sort, run ', el('code', { text: 'papermatrix ui --open' }), '. It opens the right address for you.'),
-    el('p', { class: 'hint', text: 'The code keeps other websites and other people on this computer away from your documents.' }))));
-  throw new Error(why);
-}
-
-addEventListener('hashchange', () => location.reload());
-if (!TOKEN) stop('missing');
-let failures = 0;
-const tick = () => refresh().then(() => (failures = 0), e => {
-  // fetch() rejects with a TypeError when the server is not there at all.
-  if (e instanceof TypeError && ++failures >= 3) stop('gone');
-});
-tick();
-// An agent may be sorting the same folder: show its changes as they land.
-poll = setInterval(() => { if (!dragging) tick(); }, 2000);
-</script>
 </body>
 </html>

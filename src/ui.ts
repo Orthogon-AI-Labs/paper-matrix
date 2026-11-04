@@ -1,20 +1,28 @@
 // Local web UI: a person reviews and corrects the grid in a browser. Served on 127.0.0.1 only; files never leave
 // this machine and the page loads nothing from the internet. Every change goes through the same checked operations
 // as the MCP tools (callTool), recorded as made by a person, so the person's labels are confirmed.
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import * as pm from './index.ts';
-import { callTool, type ServerOptions } from './mcp.ts';
+import { callTool, makeGuard, type ServerOptions } from './mcp.ts';
+import { PAGE_OPS, pageState } from './tools.ts';
 
-const PAGE = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
+/** The page's files, shared with the website; backend.js is this server's (fetch with the token). */
+const UI_DIR = new URL('../ui/', import.meta.url);
+const FILES: Record<string, { file: string; type: string }> = {
+  '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/style.css': { file: 'style.css', type: 'text/css; charset=utf-8' },
+  '/dom.js': { file: 'dom.js', type: 'text/javascript; charset=utf-8' },
+  '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  '/backend.js': { file: 'backend-server.js', type: 'text/javascript; charset=utf-8' },
+  '/icon.svg': { file: 'icon.svg', type: 'image/svg+xml' },
+};
+const STATIC = Object.fromEntries(Object.entries(FILES).map(([url, f]) => [url, { body: readFileSync(new URL(f.file, UI_DIR)), type: f.type }]));
 const MAX_BODY = 1 << 20;
-/** Operations the page may run. Each is the MCP tool of the same name, with its argument checks. */
-const OPS = new Set(['label', 'confirm', 'split', 'join', 'move', 'reorder', 'order_by_page_number', 'exclude', 'restore',
-  'suggest_labels', 'set_people', 'set_doc_types', 'check', 'export', 'undo', 'text']);
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; "
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export interface UiOptions {
@@ -29,6 +37,7 @@ type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 /** The request handler, separate from the socket so tests can drive it without a network. */
 export function uiHandler(o: UiOptions): Handler {
   const mcp: ServerOptions = { roots: [o.dir], defaultDir: o.dir, images: true, person: true };
+  const guard = makeGuard(mcp.roots);
   const hosts = new Set([`127.0.0.1:${o.port}`, `localhost:${o.port}`]);
   const token = Buffer.from(o.token);
   const send = (res: ServerResponse, status: number, body: string | Buffer, type = 'application/json') => {
@@ -46,20 +55,14 @@ export function uiHandler(o: UiOptions): Handler {
     const origin = req.headers.origin;
     if (origin && !hosts.has(origin.replace(/^http:\/\//, ''))) return fail(res, 403, 'bad_origin', 'Requests from other sites are refused.');
     const url = new URL(req.url ?? '/', 'http://x');
-    if (req.method === 'GET' && url.pathname === '/') return send(res, 200, PAGE, 'text/html; charset=utf-8');
+    const file = req.method === 'GET' ? STATIC[url.pathname] : undefined;
+    if (file) return send(res, 200, file.body, file.type);
     const given = Buffer.from(String(req.headers['x-papermatrix-token'] ?? ''));
     if (given.length !== token.length || !timingSafeEqual(given, token)) return fail(res, 401, 'bad_token', 'Missing or wrong token.');
 
     try {
       if (req.method === 'GET' && url.pathname === '/api/state') {
-        const ws = await pm.load(o.dir);
-        if (!ws) return send(res, 200, JSON.stringify({ dir: o.dir, open: false }));
-        const { history, ...rest } = ws;
-        const body = JSON.stringify({ ...rest, canUndo: history.length > 0 });
-        const version = createHash('sha256').update(body).digest('hex').slice(0, 16);
-        if (url.searchParams.get('v') === version) return send(res, 200, JSON.stringify({ same: true }));
-        const check = (await call('check', {})).structuredContent;
-        return send(res, 200, `{"dir":${JSON.stringify(o.dir)},"open":true,"version":"${version}","check":${JSON.stringify(check)},"ws":${body}}`);
+        return send(res, 200, JSON.stringify(await pageState(mcp, guard, o.dir, url.searchParams.get('v'))));
       }
       if (req.method === 'GET' && url.pathname === '/api/page.png') {
         const page = url.searchParams.get('page') ?? '';
@@ -71,7 +74,7 @@ export function uiHandler(o: UiOptions): Handler {
       if (req.method === 'POST' && url.pathname === '/api/op') {
         if (!String(req.headers['content-type']).startsWith('application/json')) return fail(res, 415, 'bad_args', 'Send JSON.');
         const { op, args } = JSON.parse(await body(req)) as { op?: string; args?: unknown };
-        if (!op || !OPS.has(op)) return fail(res, 400, 'bad_args', `Unknown operation: ${op}`);
+        if (!op || !PAGE_OPS.has(op)) return fail(res, 400, 'bad_args', `Unknown operation: ${op}`);
         const r = await call(op, args ?? {});
         return send(res, r.isError ? 400 : 200, JSON.stringify(r.structuredContent));
       }

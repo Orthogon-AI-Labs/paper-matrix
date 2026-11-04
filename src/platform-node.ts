@@ -51,7 +51,8 @@ async function withLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
     } catch {
       // being written or just removed: try again
     }
-    if (holder.pid && (!alive(holder.pid) || Date.now() - (holder.at ?? 0) > LOCK_STALE_MS)) {
+    // A lock from the website has no process id (pid 0): only its age says it is stale.
+    if (holder.at && ((holder.pid && !alive(holder.pid)) || Date.now() - holder.at > LOCK_STALE_MS)) {
       await unlink(lock).catch(() => {});
       continue;
     }
@@ -104,7 +105,7 @@ const ocrInstalled = () => {
 
 export const nodePlatform: Platform = {
   name: 'node',
-  path: { join: path.join, resolve: path.resolve, dirname: path.dirname, basename: path.basename },
+  path: { join: path.join, resolve: path.resolve, isAbsolute: path.isAbsolute, dirname: path.dirname, basename: path.basename },
   readFile: async p => new Uint8Array(await readFile(p)),
   readText: p => readFile(p, 'utf8'),
   async writeFile(p, data) {

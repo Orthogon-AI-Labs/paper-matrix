@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "rootDir": "src", "types": [], "declaration": false, "sourceMap": false },
+  "files": ["src/web.ts", "src/web-ocr.ts"],
+  "include": []
+}

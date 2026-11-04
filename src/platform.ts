@@ -16,6 +16,7 @@ export interface Platform {
   path: {
     join(...parts: string[]): string;
     resolve(...parts: string[]): string;
+    isAbsolute(p: string): boolean;
     dirname(p: string): string;
     basename(p: string): string;
   };

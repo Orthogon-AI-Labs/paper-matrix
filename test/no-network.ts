@@ -32,8 +32,12 @@ Object.assign(tls, { connect: blocked('tls.connect') });
 Object.assign(http, { request: blocked('http.request'), get: blocked('http.get') });
 Object.assign(https, { request: blocked('https.request'), get: blocked('https.get') });
 Object.assign(dgram, { createSocket: blocked('dgram.createSocket') });
+// Listening on 127.0.0.1 (the website tests' static server) looks up the address literal, which needs no network.
+const lookup = dns.lookup;
+const LOOPBACK = new Set(['127.0.0.1', '::1']);
 for (const k of ['lookup', 'resolve', 'resolve4', 'resolve6', 'resolveAny'] as const) {
-  Object.assign(dns, { [k]: blocked(`dns.${k}`) });
+  const block = blocked(`dns.${k}`);
+  Object.assign(dns, { [k]: k === 'lookup' ? (h: string, ...a: unknown[]) => (LOOPBACK.has(h) ? (lookup as Function)(h, ...a) : block(h)) : block });
   Object.assign(dns.promises, { [k]: blocked(`dns.promises.${k}`) });
 }
 syncBuiltinESMExports();
