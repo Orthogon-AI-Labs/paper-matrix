@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { spawn } from 'node:child_process';
 import * as pm from './index.ts';
 import type { DocTypeInput, PersonInput } from './index.ts';
 import { serve } from './mcp.ts';
 import { serveUi } from './ui.ts';
+import { openUrl } from './open-url.ts';
 
 const HELP = `papermatrix <op> [options] [--dir <folder>] [--json]
 
@@ -138,7 +138,7 @@ function main(argv: string[]) {
     case 'ui':
       return serveUi({ dir, port: num('port') }).then(({ url }) => {
         process.stderr.write(`PaperMatrix is open for ${dir} at\n  ${url}\nOnly this computer can reach it. Press Ctrl+C to stop.\n`);
-        if (bool('open')) spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [url], { stdio: 'ignore', detached: true }).unref();
+        if (bool('open')) openUrl(url);
         return undefined;
       });
     case 'mcp':

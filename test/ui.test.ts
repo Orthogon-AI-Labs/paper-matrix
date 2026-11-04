@@ -102,4 +102,19 @@ describe('local UI server', () => {
     assert.equal((await req(dir, 'GET', '/api/page.png?page=..%2F..%2Fetc&dpi=36')).status, 400);
     assert.deepEqual(networkAttempts(), []);
   });
+  test('open_review starts the page for the agent\'s folder and returns the full address with its code', async () => {
+    process.env.PAPERMATRIX_NO_BROWSER = '1';
+    const { callTool, closeReviews } = await import('../src/mcp.ts');
+    try {
+      const o = { roots: [dir], defaultDir: dir };
+      const a = (await callTool(o, 'open_review', {})).structuredContent as { url: string; opened: boolean };
+      assert.match(a.url, /^http:\/\/127\.0\.0\.1:\d+\/#[\w-]{20,}$/);
+      assert.equal(a.opened, false);
+      assert.equal(((await callTool(o, 'open_review', {})).structuredContent as { url: string }).url, a.url, 'one page per folder');
+      assert.equal(((await callTool(o, 'open_review', { dir: '/' })) as { isError?: boolean }).isError, true, 'only allowed folders');
+    } finally {
+      await closeReviews();
+      delete process.env.PAPERMATRIX_NO_BROWSER;
+    }
+  });
 });

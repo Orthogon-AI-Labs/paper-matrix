@@ -42,7 +42,7 @@ const PAGE_REFS: Schema = {
 };
 const DOC_IDS: Schema = { type: 'array', minItems: 1, items: { type: 'string' }, description: 'Document ids, e.g. ["d1", "d4"].' };
 
-const TOOLS: Tool[] = [
+export const TOOLS: Tool[] = [
   {
     name: 'open', title: 'Open a folder of PDFs', idempotent: true,
     description: 'Start here. Indexes every PDF in the folder (not subfolders) and creates or loads the workspace file '

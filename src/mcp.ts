@@ -5,12 +5,40 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import * as pm from './index.ts';
-import { runTool, toolList, toolsFor, type Guard, type ServerOptions } from './tools.ts';
+import { openUrl } from './open-url.ts';
+import { TOOLS, runTool, toolList, toolsFor, type Guard, type ServerOptions } from './tools.ts';
 
 export { validate, type ServerOptions } from './tools.ts';
 
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const VERSION: string = createRequire(import.meta.url)('../package.json').version;
+
+// ---------- open_review: the person's view, from the agent ----------
+
+const reviews = new Map<string, { url: string; close: () => Promise<void> }>();
+TOOLS.push({
+  name: 'open_review', title: 'Open the review page for the person', idempotent: true,
+  description: 'Start the local review page for this folder (on 127.0.0.1, with a secret code in the address) and open it in the '
+    + "person's browser, so they can check and correct the grid themselves: drag pages, fix labels, confirm, export. Their "
+    + 'labels count as confirmed. Returns the full address (give it to the person if the browser did not open). The page runs until '
+    + 'this server stops; calling again reuses it.',
+  input: {},
+  run: async dir => {
+    let r = reviews.get(dir);
+    if (!r) {
+      const { serveUi } = await import('./ui.ts');
+      r = await serveUi({ dir });
+      reviews.set(dir, r);
+    }
+    return { url: r.url, opened: openUrl(r.url) };
+  },
+});
+
+/** Stop the review pages open_review started (tests; the process exiting stops them too). */
+export async function closeReviews(): Promise<void> {
+  await Promise.all([...reviews.values()].map(r => r.close()));
+  reviews.clear();
+}
 
 // ---------- folder guard ----------
 

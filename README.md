@@ -1,8 +1,19 @@
 # PaperMatrix
 
-Sort the pages of a pile of PDFs into a grid of **who** (people) × **what** (document types), then export clean, ordered PDFs. Everything runs on your machine.
+Sort the pages of a pile of PDFs into a grid of **who** (people) × **what** (document types), then export clean, ordered PDFs. Everything runs on your computer: your files are never uploaded.
 
-Built for agents first: one TypeScript core with two front ends, an MCP server and a CLI.
+## Use it in your browser
+
+Open the PaperMatrix website (address to come; see [Run the website yourself](#run-the-website-yourself)), then drop in PDFs or choose a folder. Say who the paperwork is for and which documents you expect, drag each page to the right cell (or press **Suggest labels**), confirm, and download the ordered PDFs. **Try a sample** shows a made-up rental application.
+
+- **Nothing leaves your computer.** PDFs are read in the browser; scanned pages are read by Tesseract, running in the page. The site has no server to upload to, loads only its own files (no CDN), and its security policy blocks connections to any other address. An automated test loads the site in Chrome, sorts a sample and checks that zero requests went anywhere else.
+- **Saving your work.** In Chrome and Edge, choose a folder: your work (`.papermatrix.json`) and exports are saved there as you go, and the CLI and agents see the same work. In Safari and Firefox, work stays in the tab: **Save progress** downloads it and **Open saved work** carries on later. The page always says which one you are in.
+
+## With Claude Desktop: one click
+
+Install `papermatrix-<platform>.mcpb` (from the releases page; build it with `pnpm build:mcpb`) by opening it with Claude Desktop, and pick your folder of PDFs. Then ask Claude to sort it. Say *open the review page* when you want to check its work yourself: Claude opens the same grid in your browser (the `open_review` tool), and your corrections count as confirmed. Claude can touch only the folder you picked, and gets page text, not page pictures.
+
+The MCP server works with any agent, including open-source models running on your own machine: see [For developers](#for-developers).
 
 ## Privacy
 
@@ -17,7 +28,20 @@ Most real paperwork is scans and phone photos with no text layer. Two things hel
 - **Rendering** (`render-page`, MCP `render_page` with `--images`) draws a page as a PNG, so you or a vision-capable agent can look at it. It uses `@napi-rs/canvas`.
 - **OCR** reads image-only pages on your machine, so `text` and `suggest-labels` work on scans. It is included: Tesseract compiled to WebAssembly, with English data (about 56 MB of the install, no platform binaries). OCR runs when a folder is opened and when an unread scan is first read; results are cached in `.papermatrix-ocr.json`. Each OCR line comes back marked with its confidence, e.g. `[ocr 0.93] Account holder: Ana Ruiz`. Sideways and upside-down scans are detected and turned upright. Language data is read from the installed package, never downloaded. `PAPERMATRIX_OCR=off` turns OCR off. English only for now.
 
-## Quick start
+## For developers
+
+One TypeScript core with four front ends: the website, the CLI, the MCP server and the local review page. They share one core (`src/core.ts`); only the platform layer differs (`src/platform-node.ts`, `src/web.ts`).
+
+### Run the website yourself
+
+```bash
+pnpm install
+pnpm site        # builds site-dist/ (static files only) and serves it on http://127.0.0.1:4890
+```
+
+`site-dist/` can be put on any static host; `_headers` carries the security policy for hosts that read it, and `index.html` repeats it in a meta tag.
+
+### Quick start
 
 Needs Node 24+. Not on npm yet; from this repo run `pnpm install && pnpm build`, then use `node dist/cli.js` where it says `papermatrix`.
 
@@ -39,7 +63,7 @@ papermatrix ui --open                           # or review and correct it all i
 
 Add `--json` to any command for machine-readable output (`{"ok":true,"result":...}` or `{"ok":false,"error":{"code","message"}}`). Any command also takes `--input '<json>'`. `papermatrix help` lists every operation.
 
-## Review and correct in your browser
+### Review and correct in your browser
 
 ```bash
 papermatrix ui --open       # in the folder; prints an address on 127.0.0.1
@@ -55,7 +79,7 @@ You see the grid of people × document types, with every document as a card show
 
 The page is served from this computer only and loads nothing from the internet. Each run prints a new secret address; other websites and other computers are refused.
 
-## Use with agents (MCP)
+### Use with agents (MCP)
 
 `papermatrix mcp` runs an MCP server over stdio. It has one tool per operation (`open`, `set_people`, `set_doc_types`, `list`, `text`, `render_page`, `suggest_labels`, `label`, `confirm`, `split`, `join`, `move`, `reorder`, `order_by_page_number`, `exclude`, `restore`, `check`, `export`, `undo`), plus `render_page` with `--images`.
 
@@ -90,7 +114,7 @@ Until it is on npm, use `"command": "node"` with `"args": ["/path/to/papermatrix
 
 **Which agent:** your choice; PaperMatrix is a tool and works with any MCP client. Open-source models are a good fit, and running one on your own machine keeps page text local too (we have not benchmarked them yet). If you want one low-cost hosted option, a Haiku-class model did well in our tests (results below). For a fully local setup with Qwen in Ollama, see [docs/local-models.md](docs/local-models.md).
 
-## How it works
+### How it works
 
 - State lives in `.papermatrix.json` next to the PDFs: sources (with SHA-256), pages, people, document types, documents, order and undo history. It is versioned (`papermatrix/1`) and validated on every load.
 - Pages are named `file.pdf#3` (ranges: `file.pdf#3-5`). Documents are named `d1`, `d2`, ...
@@ -101,13 +125,17 @@ Until it is on npm, use `"command": "node"` with `"args": ["/path/to/papermatrix
 
 Not yet: OCR languages other than English.
 
-## Develop
+### Develop
 
 ```bash
 pnpm install
-pnpm test     # typecheck + tests; synthetic PDFs with made-up people, network blocked
+pnpm test     # typecheck + tests; synthetic PDFs with made-up people, network blocked; the website tests drive
+              # the installed Chrome (skipped without it)
 pnpm build    # compile to dist/
 pnpm bench:ocr                          # OCR accuracy and speed on 30 scan-like pages
+pnpm bench:ocr --browser                # the same pages through the website in Chrome (OCR in a Web Worker)
+pnpm build:site                         # the website, into site-dist/
+pnpm build:mcpb                         # the Claude Desktop extension, for this platform
 pnpm eval:agent --set hard --split dev --cases 3 --model claude-sonnet-5-5   # agent test via MCP
 ```
 
