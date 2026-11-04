@@ -90,6 +90,11 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin:
 #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; max-width: min(90vw, 640px); font-size: 13px; display: none; z-index: 10; }
 #toast.bad { background: var(--bad); color: #fff; }
 .empty { color: var(--muted); font-size: 12px; padding: 8px; }
+.notice { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.notice > div { max-width: 520px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px 28px; }
+.notice h1 { font-size: 20px; margin: 0 0 10px; }
+.notice p { margin: 0 0 10px; font-size: 15px; }
+.notice code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: 14px; }
 dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); max-width: 520px; }
 dialog::backdrop { background: rgb(0 0 0 / .3); }
 </style>
@@ -160,6 +165,7 @@ function el(tag, props = {}, ...kids) {
 
 function toast(msg, bad = false) {
   const t = $('toast');
+  if (!t) return; // the page was replaced by a notice
   t.textContent = msg; t.className = bad ? 'bad' : ''; t.style.display = 'block';
   clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.style.display = 'none'), bad ? 6000 : 2500);
 }
@@ -171,6 +177,7 @@ async function api(path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const j = await r.json();
+  if (r.status === 401) stop('wrong');
   if (!r.ok) throw new Error(j.error?.message ?? r.statusText);
   return j;
 }
@@ -215,6 +222,7 @@ function thumb(page, dpi, img) {
   const p = new Promise(ok => queue.push(ok)).then(async () => {
     try {
       const r = await fetch(`/api/page.png?page=${encodeURIComponent(page)}&dpi=${dpi}`, { headers: { 'x-papermatrix-token': TOKEN } });
+      if (r.status === 401) stop('wrong');
       if (!r.ok) throw new Error((await r.json()).error?.message);
       return URL.createObjectURL(await r.blob());
     } finally { inflight--; pump(); }
@@ -447,13 +455,33 @@ $('exportGo').onclick = async () => {
   $('exportOut').hidden = false;
 };
 
-addEventListener('hashchange', () => location.reload());
-if (!TOKEN) document.body.replaceChildren(el('p', { class: 'empty', text: 'Open the address papermatrix ui printed (it ends in #...).' }));
-else {
-  refresh().catch(e => toast(e.message, true));
-  // An agent may be sorting the same folder: show its changes as they land.
-  setInterval(() => { if (!dragging) refresh().catch(() => {}); }, 2000);
+/** Replace the page with a plain explanation when it cannot work: no code, a wrong or old code, or no server. */
+let poll;
+function stop(why) {
+  clearInterval(poll);
+  const lead = {
+    missing: 'This link is missing its secret code.',
+    wrong: 'This link’s secret code is wrong or out of date. PaperMatrix makes a new code each time it starts.',
+    gone: 'PaperMatrix has stopped, so this page can’t reach your files.',
+  }[why];
+  document.body.replaceChildren(el('main', { class: 'notice' }, el('div', {},
+    el('h1', { text: 'Open PaperMatrix from your folder' }),
+    el('p', { text: lead }),
+    el('p', {}, 'In the folder you want to sort, run ', el('code', { text: 'papermatrix ui --open' }), '. It opens the right address for you.'),
+    el('p', { class: 'hint', text: 'The code keeps other websites and other people on this computer away from your documents.' }))));
+  throw new Error(why);
 }
+
+addEventListener('hashchange', () => location.reload());
+if (!TOKEN) stop('missing');
+let failures = 0;
+const tick = () => refresh().then(() => (failures = 0), e => {
+  // fetch() rejects with a TypeError when the server is not there at all.
+  if (e instanceof TypeError && ++failures >= 3) stop('gone');
+});
+tick();
+// An agent may be sorting the same folder: show its changes as they land.
+poll = setInterval(() => { if (!dragging) tick(); }, 2000);
 </script>
 </body>
 </html>

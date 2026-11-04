@@ -45,7 +45,10 @@ function parse(argv: string[]): { op?: string; pos: string[]; flags: Flags } {
   const flags: Flags = {};
   let cur: string | undefined;
   for (const a of argv) {
-    if (a.startsWith('--')) {
+    if (a === '-h') {
+      flags.h = true;
+      cur = undefined;
+    } else if (a.startsWith('--')) {
       cur = a.slice(2);
       flags[cur] ??= true;
     } else if (cur) {
@@ -74,6 +77,8 @@ function main(argv: string[]) {
   const docs = many('doc') ?? many('docs');
   const nul = (v: string | undefined) => (v === 'none' ? null : v);
 
+  // --help or -h on any operation prints usage and runs nothing (above all, starts no server).
+  if (bool('help') || bool('h')) return null;
   switch (op?.replace(/_/g, '-')) {
     case 'open':
       return pm.open(dir, { files: many('files'), ...input });

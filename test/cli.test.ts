@@ -76,3 +76,19 @@ describe('cli', () => {
     ]);
   });
 });
+
+describe('cli help', () => {
+  // ui and mcp start servers: with --help or -h they must print usage and exit instead.
+  for (const args of [['ui', '--help'], ['ui', '--dir', '.', '-h'], ['mcp', '--help'], ['export', '-h'], ['-h']]) {
+    test(`papermatrix ${args.join(' ')} prints usage and starts nothing`, async () => {
+      const r = await new Promise<{ code: number; stdout: string; stderr: string }>(res => {
+        execFile(process.execPath, ['--import', noNet, cli, ...args], { timeout: 15_000 }, (err, stdout, stderr) =>
+          res({ code: err ? ((err.code as number) ?? -1) : 0, stdout, stderr }));
+      });
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.stdout, /^papermatrix <op> \[options\]/);
+      assert.match(r.stdout, /\n  ui \[--dir folder\]/);
+      assert.doesNotMatch(r.stderr, /PaperMatrix is open/);
+    });
+  }
+});
