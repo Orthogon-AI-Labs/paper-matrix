@@ -8,6 +8,7 @@ Open the PaperMatrix website (address to come; see [Run the website yourself](#r
 
 - **Nothing leaves your computer.** PDFs are read in the browser; scanned pages are read by Tesseract, running in the page. The site has no server to upload to, loads only its own files (no CDN), and its security policy blocks connections to any other address. An automated test loads the site in Chrome, sorts a sample and checks that zero requests went anywhere else.
 - **Saving your work.** In Chrome and Edge, choose a folder: your work (`.papermatrix.json`) and exports are saved there as you go, and the CLI and agents see the same work. In Safari and Firefox, work stays in the tab: **Save progress** downloads it and **Open saved work** carries on later. The page always says which one you are in.
+- **Install it as an app.** Chrome and Edge offer **Install** in the address bar; in Safari on a Mac, choose **File › Add to Dock**. It opens in its own window and works offline: the site keeps a copy of its own files (and nothing else) in the browser. When the site changes, the app downloads the new version in the background and shows **Reload to update**.
 
 ## With Claude Desktop: one click
 
@@ -39,7 +40,7 @@ pnpm install
 pnpm site        # builds site-dist/ (static files only) and serves it on http://127.0.0.1:4890
 ```
 
-`site-dist/` can be put on any static host; `_headers` carries the security policy for hosts that read it, and `index.html` repeats it in a meta tag.
+`site-dist/` can be put on any static host; `_headers` carries the security policy for hosts that read it, and `index.html` repeats it in a meta tag. Installing needs HTTPS (or 127.0.0.1). `sw.js` lists every file with a hash of them all, so any rebuild is a new version for installed copies; serve `sw.js` with no long cache lifetime.
 
 ### Quick start
 
@@ -135,6 +136,7 @@ pnpm build    # compile to dist/
 pnpm bench:ocr                          # OCR accuracy and speed on 30 scan-like pages
 pnpm bench:ocr --browser                # the same pages through the website in Chrome (OCR in a Web Worker)
 pnpm build:site                         # the website, into site-dist/
+pnpm check:browser Safari               # the website in a browser the tests cannot drive, compared with Node
 pnpm build:mcpb                         # the Claude Desktop extension, for this platform
 pnpm eval:agent --set hard --split dev --cases 3 --model claude-sonnet-5-5   # agent test via MCP
 ```

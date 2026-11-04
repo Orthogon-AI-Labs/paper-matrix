@@ -27,6 +27,8 @@ export class Chrome {
   /** Every URL requested by any page or worker, and console errors and policy violations. */
   readonly requests: string[] = [];
   readonly problems: string[] = [];
+  /** Responses a page or worker got from a service worker's cache. */
+  readonly fromServiceWorker: string[] = [];
 
   private proc: ChildProcess;
   private profile: string;
@@ -50,7 +52,7 @@ export class Chrome {
     const proc = spawn(path, [
       '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
       '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps',
-      '--disable-extensions', '--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication',
+      '--disable-extensions', '--disable-component-extensions-with-background-pages', '--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--proxy-server=http://127.0.0.1:9',
       '--window-size=1400,900', 'about:blank',
     ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
@@ -68,6 +70,7 @@ export class Chrome {
       return;
     }
     if (m.method === 'Network.requestWillBeSent') this.requests.push(m.params.request.url);
+    if (m.method === 'Network.responseReceived' && m.params.response.fromServiceWorker) this.fromServiceWorker.push(m.params.response.url);
     if (m.method === 'Runtime.exceptionThrown') this.problems.push(`exception: ${m.params.exceptionDetails?.exception?.description ?? m.params.exceptionDetails?.text}`);
     if (m.method === 'Log.entryAdded' && (m.params.entry.level === 'error' || /Content Security Policy/i.test(m.params.entry.text))) {
       this.problems.push(`${m.params.entry.source}: ${m.params.entry.text} ${m.params.entry.url ?? ''}`);
@@ -86,12 +89,15 @@ export class Chrome {
   }
 
   /** Record requests and problems in a page or worker, and in the workers it starts. */
+  /** (A page's auto-attach includes its service worker.) The enables are sent before the target is let run, and so
+   * apply from its first request; they are awaited after, as a paused service worker answers only once running. */
   private async watch(sessionId: string, paused = false) {
-    await Promise.all([
+    const ready = Promise.all([
       this.send('Network.enable', {}, sessionId), this.send('Runtime.enable', {}, sessionId), this.send('Log.enable', {}, sessionId).catch(() => {}),
       this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId).catch(() => {}),
     ]);
     if (paused) await this.send('Runtime.runIfWaitingForDebugger', {}, sessionId);
+    await ready;
   }
 
   async page(url: string): Promise<Page> {
@@ -151,7 +157,12 @@ export class Page {
 
   async waitFor(expression: string, timeout = 60_000): Promise<void> {
     const end = Date.now() + timeout;
-    while (!(await this.eval(`(async () => !!(await (${expression})))()`))) {
+    // A page that reloads meanwhile (an app update) just means: ask again.
+    const check = () => this.eval(`(async () => !!(await (${expression})))()`).catch(e => {
+      if (/context|navigat|Inspected target/i.test(String(e.message))) return false;
+      throw e;
+    });
+    while (!(await check())) {
       if (Date.now() > end) throw new Error(`Timed out waiting for: ${expression}`);
       await new Promise(r => setTimeout(r, 100));
     }

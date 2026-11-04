@@ -239,8 +239,11 @@ export const webPlatform: Platform = {
     return pdfjsLoaded;
   },
   // All from this site: no eval (the CSP forbids it), fonts, character maps, colour profiles and decoders local.
+  // pdf.js decodes images itself, as in Node, not with the browser's decoder or OffscreenCanvas: in Chrome and Edge,
+  // scans then render to the same pixels as in the CLI, so OCR reads them the same (test/site.test.ts). Safari's canvas
+  // scales images its own way, so its pixels differ slightly (pnpm check:browser Safari).
   pdfjsOptions: {
-    isEvalSupported: false,
+    isEvalSupported: false, isImageDecoderSupported: false, isOffscreenCanvasSupported: false,
     standardFontDataUrl: new URL('pdfjs/standard_fonts/', VENDOR).href,
     cMapUrl: new URL('pdfjs/cmaps/', VENDOR).href,
     wasmUrl: new URL('pdfjs/wasm/', VENDOR).href,

@@ -116,3 +116,5 @@ body.starting header, body.starting #layout { display: none; }
 .privacy { margin-top: 18px; font-size: 13px; }
 .privacy li { margin-bottom: 4px; }
 input[type=file].hidden-input { display: none; }
+/* The website: a new version is ready (web/backend.js). */
+.update-app { position: fixed; left: 16px; bottom: 16px; z-index: 30; box-shadow: 0 2px 8px rgba(0,0,0,.2); }

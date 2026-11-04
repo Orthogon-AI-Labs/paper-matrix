@@ -143,8 +143,36 @@ addEventListener('drop', e => {
   addFiles(files);
 });
 
+/** Keep the site offline (sw.js), so it can be installed as an app. A new version downloads in the background and
+ * waits; this offers to switch to it (in an open tab, the old version keeps running until then). */
+async function keepOffline() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    const offer = w => {
+      if (!navigator.serviceWorker.controller) return; // the first install: nothing older is running
+      const b = el('button', { class: 'primary update-app', text: 'Reload to update',
+        title: 'A new version of PaperMatrix is ready. Save your work first if it is kept in this tab only.', onclick: () => w.postMessage('update') });
+      b.id = 'updateApp';
+      $('updateApp')?.remove();
+      document.body.append(b);
+    };
+    const watch = w => w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); });
+    if (reg.waiting) offer(reg.waiting);
+    if (reg.installing) watch(reg.installing);
+    reg.addEventListener('updatefound', () => watch(reg.installing));
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (navigator.serviceWorker.controller && $('updateApp') && !reloading) { reloading = true; location.reload(); }
+    });
+  } catch (e) {
+    console.warn('Offline copy unavailable:', e.message);
+  }
+}
+
 export async function boot(u) {
   ui = u;
+  keepOffline();
   await core.init();
   startScreen();
 }

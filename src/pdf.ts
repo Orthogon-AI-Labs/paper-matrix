@@ -105,7 +105,9 @@ export async function renderPages(
       const { canvas, context } = factory.create(Math.ceil(vp.width), Math.ceil(vp.height));
       context.fillStyle = '#fff';
       context.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: context, viewport: vp, canvas: canvas as any }).promise;
+      // The print intent: pages as they print (and export), drawn without requestAnimationFrame, which a browser pauses
+      // in a hidden tab (reading PDFs there would stall). Node never uses it, so both draw the same pixels.
+      await page.render({ canvasContext: context, viewport: vp, canvas: canvas as any, intent: 'print' }).promise;
       page.cleanup();
       await fn(i, canvas, make, scale * 72);
     }

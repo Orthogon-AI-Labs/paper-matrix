@@ -23,13 +23,15 @@ export interface OcrPage {
 /** Render resolution for OCR. */
 export const OCR_DPI = 300;
 /** Bump when the pipeline changes, so cached results are redone. */
-export const OCR_ENGINE = 'tesseract-wasm-7/eng-4.0.0-best-int/prep-4/footer-1';
+export const OCR_ENGINE = 'tesseract-wasm-7/eng-4.0.0-best-int/prep-5/footer-1';
 const INSTALL = 'npm install tesseract.js-core@7 @tesseract.js-data/eng@1';
 // Tuned on a separate bench of synthetic scans, not on the agent-test sets. A light blur removes speckle; dividing by a
 // heavily blurred copy evens out shadows and paper colour (flat-field correction); Tesseract then binarizes with
-// Sauvola's local threshold, which copes with what is left of uneven light.
-const SMOOTH = 'grayscale(1) blur(1.5px)';
-const BACKGROUND = 'grayscale(1) blur(40px) invert(1)';
+// Sauvola's local threshold, which copes with what is left of uneven light. Done in plain JS on raw pixels, not with
+// canvas filters (Safari has none, and Skia's differ by version), so every runtime gives Tesseract the same bytes for
+// the same rendered page.
+const SMOOTH = 1.5;
+const BACKGROUND = 40;
 
 /** True unless OCR is turned off (PAPERMATRIX_OCR=off) or cannot run here. */
 export function ocrAvailable(): boolean {
@@ -66,22 +68,138 @@ function load(): Promise<Engine> {
   return engine;
 }
 
+/** A grey image: one byte per pixel, row by row. */
+interface Grey { w: number; h: number; d: Uint8Array }
+
+/** The canvas in grey (Rec. 709 luminance, as CSS grayscale()). The only canvas call: reading its pixels. */
+function greyOf(c: Canvas): Grey {
+  const rgba: Uint8ClampedArray = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  const d = new Uint8Array(c.width * c.height);
+  for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = Math.round(0.2126 * rgba[i]! + 0.7152 * rgba[i + 1]! + 0.0722 * rgba[i + 2]!);
+  return { w: c.width, h: c.height, d };
+}
+
+/** Gaussian blur of standard deviation sigma (edges repeat the border pixel): an exact kernel when small, else three
+ * box blurs. Only IEEE arithmetic in a fixed order (weights rounded, as Math.exp may differ in the last bit between
+ * engines), so every runtime gets the same result. */
+function blur(src: ArrayLike<number>, w: number, h: number, sigma: number): Float32Array {
+  const a = Float32Array.from(src), b = new Float32Array(w * h);
+  if (sigma <= 4) {
+    const r = Math.ceil(sigma * 3), k = Float64Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sigma * sigma)));
+    const total = k.reduce((x, y) => x + y, 0);
+    for (let i = 0; i < k.length; i++) k[i] = Math.round((k[i]! / total) * 1e6) / 1e6;
+    rows(a, b, w, h, r, line => {
+      for (let x = 0; x < w; x++) {
+        let sum = 0;
+        for (let j = 0; j < k.length; j++) sum += k[j]! * line[x + j]!;
+        b[line.at0 + x] = sum;
+      }
+    });
+    columns(b, a, w, h, k);
+    return a;
+  }
+  // Box sizes whose three passes match the Gaussian's variance (Wells, 1986).
+  let lo = Math.floor(Math.sqrt(4 * sigma * sigma + 1));
+  if (lo % 2 === 0) lo--;
+  const m = Math.round((12 * sigma * sigma - 3 * lo * lo - 12 * lo - 9) / (-4 * lo - 4));
+  for (let pass = 0; pass < 3; pass++) {
+    const r = ((pass < m ? lo : lo + 2) - 1) / 2, k = 1 / (2 * r + 1);
+    rows(a, b, w, h, r, line => {
+      let sum = 0;
+      for (let i = 0; i <= 2 * r; i++) sum += line[i]!;
+      for (let x = 0; x < w; x++) {
+        b[line.at0 + x] = sum * k;
+        sum += line[x + 2 * r + 1]! - line[x]!;
+      }
+    });
+    boxColumns(b, a, w, h, r);
+  }
+  return a;
+}
+
+/** Each row of src, padded by r copies of its end pixels on both sides, handed to f (line[x + r] is pixel x). */
+function rows(src: Float32Array, _dst: Float32Array, w: number, h: number, r: number, f: (line: Float32Array & { at0: number }) => void) {
+  const line = Object.assign(new Float32Array(w + 2 * r + 1), { at0: 0 });
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    line.set(src.subarray(o, o + w), r);
+    line.fill(src[o]!, 0, r);
+    line.fill(src[o + w - 1]!, r + w, w + 2 * r + 1);
+    line.at0 = o;
+    f(line);
+  }
+}
+
+/** Kernel k down the columns, a whole row at a time (cache-friendly). */
+function columns(src: Float32Array, dst: Float32Array, w: number, h: number, k: Float64Array) {
+  const r = (k.length - 1) / 2;
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    dst.fill(0, o, o + w);
+    for (let j = 0; j < k.length; j++) {
+      const s = Math.min(h - 1, Math.max(0, y + j - r)) * w, kj = k[j]!;
+      for (let x = 0; x < w; x++) dst[o + x]! += kj * src[s + x]!;
+    }
+  }
+}
+
+/** Running-mean box of radius r down the columns, a whole row at a time. */
+function boxColumns(src: Float32Array, dst: Float32Array, w: number, h: number, r: number) {
+  const sum = new Float64Array(w), k = 1 / (2 * r + 1), row = (y: number) => Math.min(h - 1, Math.max(0, y)) * w;
+  for (let j = -r; j <= r; j++) {
+    const s = row(j);
+    for (let x = 0; x < w; x++) sum[x]! += src[s + x]!;
+  }
+  for (let y = 0; y < h; y++) {
+    const o = y * w, add = row(y + r + 1), sub = row(y - r);
+    for (let x = 0; x < w; x++) {
+      dst[o + x] = sum[x]! * k;
+      sum[x]! += src[add + x]! - src[sub + x]!;
+    }
+  }
+}
+
+/** Light blur divided by a heavy one: page / background, so paper is white and shadows and tints are gone. */
+function flatten(g: Grey): Grey {
+  const smooth = blur(g.d, g.w, g.h, SMOOTH), bg = blur(g.d, g.w, g.h, BACKGROUND);
+  const d = new Uint8Array(g.d.length);
+  for (let i = 0; i < d.length; i++) d[i] = bg[i]! > 0 ? Math.min(255, Math.round((255 * smooth[i]!) / bg[i]!)) : 0;
+  return { w: g.w, h: g.h, d };
+}
+
+/** Turned clockwise by a multiple of 90 degrees (exact: pixels are only moved). */
+function rotate(g: Grey, deg: OcrPage['rotation']): Grey {
+  if (deg === 0) return g;
+  const { w, h, d } = g, side = deg !== 180, W = side ? h : w, H = side ? w : h, out = new Uint8Array(d.length);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const sx = deg === 90 ? y : deg === 180 ? w - 1 - x : w - 1 - y, sy = deg === 90 ? h - 1 - x : deg === 180 ? h - 1 - y : x;
+      out[y * W + x] = d[sy * w + sx]!;
+    }
+  }
+  return { w: W, h: H, d: out };
+}
+
 /** Sideways if ink changes more from column to column than from row to row (lines of text are horizontal bands). */
-function looksSideways(src: Canvas, make: (w: number, h: number) => Canvas): boolean {
-  const w = Math.max(1, Math.round(src.width / 4)), h = Math.max(1, Math.round(src.height / 4));
-  const c = make(w, h), x = c.getContext('2d');
-  x.filter = 'grayscale(1) blur(1px)';
-  x.drawImage(src, 0, 0, w, h);
-  const d: Uint8ClampedArray = x.getImageData(0, 0, w, h).data;
+function looksSideways(src: Grey): boolean {
+  // A quarter-size copy, sampled (as a bilinear resize does: thin strokes stay dark), then lightly blurred against speckle.
+  const w = Math.max(1, Math.floor(src.w / 4)), h = Math.max(1, Math.floor(src.h / 4)), q = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (4 * y + 1) * src.w + 4 * x + 1;
+      q[y * w + x] = (src.d[i]! + src.d[i + 1]! + src.d[i + src.w]! + src.d[i + src.w + 1]!) / 4;
+    }
+  }
+  const d = blur(q, w, h, 1);
   let sum = 0;
-  for (let i = 0; i < d.length; i += 4) sum += d[i]!;
+  for (const v of d) sum += v;
   const mean = sum / (w * h);
   const rows = new Float64Array(h), cols = new Float64Array(w);
   for (let y = 0; y < h; y++) {
-    for (let xx = 0; xx < w; xx++) {
-      if (d[(y * w + xx) * 4]! < mean - 40) {
+    for (let x = 0; x < w; x++) {
+      if (d[y * w + x]! < mean - 40) {
         rows[y]! += 1 / w;
-        cols[xx]! += 1 / h;
+        cols[x]! += 1 / h;
       }
     }
   }
@@ -94,38 +212,34 @@ function looksSideways(src: Canvas, make: (w: number, h: number) => Canvas): boo
 }
 
 /** Grey level below which the darkest 0.2% of pixels fall. */
-function darkest(c: Canvas): number {
-  const d: Uint8ClampedArray = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+function darkest(g: Grey): number {
   const hist = new Uint32Array(256);
-  for (let i = 0; i < d.length; i += 4) hist[d[i]!]!++;
+  for (const v of g.d) hist[v]!++;
   let n = 0;
-  for (let v = 0; v < 256; v++) if ((n += hist[v]!) >= c.width * c.height * 0.002) return v;
+  for (let v = 0; v < 256; v++) if ((n += hist[v]!) >= g.d.length * 0.002) return v;
   return 255;
 }
 
-function prepare(src: Canvas, make: (w: number, h: number) => Canvas, rotation: number, stretch: boolean): Canvas {
-  const turned = rotation % 180 !== 0;
-  const w = turned ? src.height : src.width, h = turned ? src.width : src.height;
-  const c = make(w, h), x = c.getContext('2d');
-  x.fillStyle = '#fff';
-  x.fillRect(0, 0, w, h);
-  x.translate(w / 2, h / 2);
-  x.rotate((rotation * Math.PI) / 180);
-  x.filter = SMOOTH;
-  x.drawImage(src, -src.width / 2, -src.height / 2);
-  // color-dodge computes page / background when the top layer is the inverted background.
-  x.globalCompositeOperation = 'color-dodge';
-  x.filter = BACKGROUND;
-  x.drawImage(src, -src.width / 2, -src.height / 2);
-  if (!stretch) return c;
-  // Auto-levels for faint or blurred strokes: darken everything that is not paper white until the darkest ink is
-  // near black. Only used on a second try, because it also darkens the grain of noisy pages.
-  const k = Math.min(3, Math.max(1, (255 - 40) / Math.max(1, 255 - darkest(c))));
-  if (k < 1.2) return c;
-  const out = make(w, h), y = out.getContext('2d');
-  y.filter = `invert(1) brightness(${k.toFixed(2)}) invert(1)`;
-  y.drawImage(c, 0, 0);
-  return out;
+/** Auto-levels for faint or blurred strokes: darken everything that is not paper white until the darkest ink is near
+ * black. Only used on a second try, because it also darkens the grain of noisy pages. Undefined when it would change
+ * nothing much (the second try would read the same image). */
+function stretch(g: Grey): Grey | undefined {
+  const k = Math.min(3, Math.max(1, (255 - 40) / Math.max(1, 255 - darkest(g))));
+  if (k < 1.2) return undefined;
+  const d = new Uint8Array(g.d.length);
+  for (let i = 0; i < d.length; i++) d[i] = 255 - Math.min(255, Math.round(k * (255 - g.d[i]!)));
+  return { w: g.w, h: g.h, d };
+}
+
+/** Rows top..top+band of g at twice the size, each pixel doubled (glyph edges stay sharp; a smoothed enlargement made
+ * Tesseract read a 2 as a 9). */
+function enlarge(g: Grey, top: number, band: number): Grey {
+  const W = g.w * 2, H = band * 2, d = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) {
+    const row = (top + (y >> 1)) * g.w, o = y * W;
+    for (let x = 0; x < W; x++) d[o + x] = g.d[row + (x >> 1)]!;
+  }
+  return { w: W, h: H, d };
 }
 
 interface TsvLine { words: string[]; confs: number[]; top: number; height: number }
@@ -150,18 +264,16 @@ function tsvLines(tsv: string, onWord?: (text: string, conf: number) => void): T
 
 type Item = { str: string; y: number };
 
-/** The canvas as a binary PGM (8-bit grey) file for Tesseract: no compression, so it is quick to make in Node and in a
- * browser worker alike. prepare() greyscales pages already; the weights are Leptonica's, as for a colour PNG. */
-function pgm(c: Canvas): Uint8Array {
-  const d: Uint8ClampedArray = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-  const head = new TextEncoder().encode(`P5\n${c.width} ${c.height}\n255\n`);
-  const out = new Uint8Array(head.length + c.width * c.height);
+/** A binary PGM (8-bit grey) file for Tesseract: no compression, so it is quick to make anywhere. */
+function pgm(g: Grey): Uint8Array {
+  const head = new TextEncoder().encode(`P5\n${g.w} ${g.h}\n255\n`);
+  const out = new Uint8Array(head.length + g.d.length);
   out.set(head);
-  for (let i = 0, j = head.length; i < d.length; i += 4, j++) out[j] = Math.round(0.3 * d[i]! + 0.5 * d[i + 1]! + 0.2 * d[i + 2]!);
+  out.set(g.d, head.length);
   return out;
 }
 
-function recognize(e: Engine, img: Canvas, dpi: number, rotation: OcrPage['rotation']) {
+function recognize(e: Engine, img: Grey, dpi: number, rotation: OcrPage['rotation']) {
   e.M.FS.writeFile('/input', pgm(img));
   e.api.SetImageFile(1, 0);
   e.api.Recognize(null);
@@ -178,7 +290,7 @@ function recognize(e: Engine, img: Canvas, dpi: number, rotation: OcrPage['rotat
     words: confs.length,
     score,
     img,
-    items: out.map(l => ({ str: l.words.join(' '), y: (img.height - l.top - l.height) * pt })) as Item[],
+    items: out.map(l => ({ str: l.words.join(' '), y: (img.h - l.top - l.height) * pt })) as Item[],
   };
 }
 
@@ -216,8 +328,8 @@ function readNumber(items: Item[], height: number) {
  * read wins, the full-page read first; a lone digit needs the full-page read; a bare longer number needs both reads.
  * A missing number is better than a wrong one: ordering and matching pages trust it. Tuned on the OCR bench.
  */
-function marginNumber(e: Engine, img: Canvas, make: (w: number, h: number) => Canvas, dpi: number, main: Item[]): number | null {
-  const band = Math.round(img.height * MARGIN), pt = 72 / dpi, height = img.height * pt, k = 2;
+function marginNumber(e: Engine, img: Grey, dpi: number, main: Item[]): number | null {
+  const band = Math.round(img.h * MARGIN), pt = 72 / dpi, height = img.h * pt, k = 2;
   const m = readNumber(main, height);
   // A worded number read in running text was never wrong on the bench; skip the re-read (it costs about a second).
   if (m.worded !== null) return m.worded;
@@ -226,14 +338,12 @@ function marginNumber(e: Engine, img: Canvas, make: (w: number, h: number) => Ca
   e.api.SetPageSegMode(6); // a block of text
   const items: Item[] = [];
   try {
-    for (const top of [img.height - band, 0]) {
-      const c = make(img.width * k, band * k);
-      c.getContext('2d').drawImage(img, 0, top, img.width, band, 0, 0, img.width * k, band * k);
-      e.M.FS.writeFile('/input', pgm(c));
+    for (const top of [img.h - band, 0]) {
+      e.M.FS.writeFile('/input', pgm(enlarge(img, top, band)));
       e.api.SetImageFile(1, 0);
       e.api.Recognize(null);
       for (const l of tsvLines(String(e.api.GetTSVText(0)))) {
-        items.push({ str: l.words.join(' '), y: (img.height - top - (l.top + l.height) / k) * pt });
+        items.push({ str: l.words.join(' '), y: (img.h - top - (l.top + l.height) / k) * pt });
       }
     }
   } finally {
@@ -251,22 +361,32 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * OCR one rendered page, retrying only when a reading is weak: first upright (or at 90 and 270 degrees when the page
- * looks sideways), then with faint strokes darkened, then at the remaining angles. The reading with the most
- * confidently read words wins.
+ * looks sideways), then with faint strokes darkened (also when nothing was read: a faint page can read as nothing at
+ * all), then at the remaining angles. The reading with the most confidently read words wins. `make` is unused (the
+ * image work is done on raw pixels) and kept for the platform interface.
  */
-export async function ocrPage(src: Canvas, make: (w: number, h: number) => Canvas, dpi: number): Promise<OcrPage> {
+export async function ocrPage(src: Canvas, _make: unknown, dpi: number): Promise<OcrPage> {
   const e = await load();
+  const grey = greyOf(src), flat = flatten(grey);
   let best: ReturnType<typeof recognize> | undefined;
-  const run = (rotations: OcrPage['rotation'][], stretch: boolean) => {
+  const run = (rotations: OcrPage['rotation'][], darken: boolean) => {
     for (const rot of rotations) {
-      const r = recognize(e, prepare(src, make, rot, stretch), dpi, rot);
+      const img = darken ? stretch(rotate(flat, rot)) : rotate(flat, rot);
+      if (!img) continue;
+      const r = recognize(e, img, dpi, rot);
       if (!best || r.score > best.score) best = r;
     }
   };
-  const first: OcrPage['rotation'][] = looksSideways(src, make) ? [90, 270] : [0];
+  const first: OcrPage['rotation'][] = looksSideways(grey) ? [90, 270] : [0];
   run(first, false);
-  if (best!.words > 0 && best!.confidence < 0.8) run([best!.rotation], true);
+  if (best!.confidence < 0.8) run([best!.rotation], true);
   if (best!.words > 0 && best!.confidence < 0.5) run(([0, 90, 180, 270] as const).filter(r => !first.includes(r)), false);
   const { words: _w, score: _s, img, items, ...page } = best!;
-  return { ...page, printedNumber: marginNumber(e, img, make, dpi, items) };
+  return { ...page, printedNumber: marginNumber(e, img, dpi, items) };
+}
+
+/** The exact bytes Tesseract gets for the first try and the darkened one (PGM), for comparing runtimes. */
+export function ocrInput(src: Canvas, rotation: OcrPage['rotation'] = 0): { plain: Uint8Array; darkened?: Uint8Array } {
+  const img = rotate(flatten(greyOf(src)), rotation), dark = stretch(img);
+  return { plain: pgm(img), ...(dark && { darkened: pgm(dark) }) };
 }

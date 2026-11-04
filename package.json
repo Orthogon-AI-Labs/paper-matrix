@@ -46,6 +46,7 @@
     "bench:ocr": "node --import ./test/no-network.ts eval/ocr-bench.ts",
     "build:site": "node scripts/build-site.ts",
     "site": "node scripts/build-site.ts && node scripts/site-server.ts site-dist 4890",
-    "build:mcpb": "node scripts/build-mcpb.ts"
+    "build:mcpb": "node scripts/build-mcpb.ts",
+    "check:browser": "node scripts/browser-check.ts"
   }
 }
