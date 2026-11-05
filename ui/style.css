@@ -46,7 +46,8 @@ th { background: var(--panel); font-size: 12px; text-align: left; position: stic
 thead th { min-width: 150px; }
 tbody th { min-width: 130px; left: 0; z-index: 1; }
 th .role { display: block; color: var(--muted); font-weight: 400; }
-td.cell { min-width: 150px; height: 64px; }
+td.cell { min-width: 150px; height: 64px; position: relative; }
+td.cell.has { cursor: pointer; }
 td.cell.needed:not(.has) { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--bad-soft) 6px 12px); }
 td.cell.needed::after { content: "needed"; color: var(--bad); font-size: 11px; }
 td.cell.needed.has::after { content: none; }
@@ -118,3 +119,26 @@ body.starting header, body.starting #layout { display: none; }
 input[type=file].hidden-input { display: none; }
 /* The website: a new version is ready (web/backend.js). */
 .update-app { position: fixed; left: 16px; bottom: 16px; z-index: 30; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+/* One box, opened large. Below the page viewer, which opens over it. */
+#box { position: fixed; inset: 0; z-index: 18; background: var(--bg); display: flex; flex-direction: column; }
+#box[hidden] { display: none; }
+#box .boxbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#box .boxbar b { font-size: 16px; }
+#boxCount, .boxhint { color: var(--muted); font-size: 12px; }
+#boxClose { margin-left: auto; }
+#boxBody { flex: 1; overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.bdoc { padding: 0; overflow: hidden; }
+.bhead { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; background: var(--bg); border-bottom: 1px solid var(--line); cursor: grab; font-size: 13px; }
+.bhead .bname { margin-right: auto; }
+.bhead .grip { color: var(--muted); }
+.bhead button { padding: 2px 8px; font-size: 12px; }
+.bpages { display: flex; flex-wrap: wrap; gap: 12px; padding: 10px; min-height: 60px; }
+.btile { margin: 0; width: 150px; cursor: grab; }
+.btile img { width: 100%; aspect-ratio: 8.5 / 11; object-fit: contain; border: 1px solid var(--line); border-radius: 4px; background: #fff; display: block; cursor: zoom-in; }
+.btile.excluded img { opacity: .35; }
+.btile figcaption { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 12px; margin-top: 4px; }
+.btile figcaption button { padding: 0 6px; font-size: 12px; }
+.btile.ins-before { box-shadow: -7px 0 0 -3px var(--accent); }
+.btile.ins-after { box-shadow: 7px 0 0 -3px var(--accent); }
+.bdoc.ins-before { box-shadow: 0 -4px 0 0 var(--accent); }
+.bdoc.ins-after { box-shadow: 0 4px 0 0 var(--accent); }

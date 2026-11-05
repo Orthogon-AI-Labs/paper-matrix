@@ -29,6 +29,7 @@ const pageOf = id => state.ws.pages.find(p => p.id === id);
 const person = id => state.ws.people.find(p => p.id === id);
 const typeOf = id => state.ws.docTypes.find(t => t.id === id);
 const ordered = () => state.ws.order.map(docOf).filter(Boolean);
+const inCell = (owner, type) => ordered().filter(d => (d.status === 'confirmed' || d.status === 'suggested') && d.owner?.value === owner && d.type?.value === type);
 function why(d) {
   const ls = [d.owner, d.type].filter(Boolean);
   if (!ls.length) return 'no labels yet';
@@ -60,7 +61,15 @@ let dragging = null;
 function draggable(node, what) {
   node.draggable = true;
   node.addEventListener('dragstart', e => { dragging = what; e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); });
-  node.addEventListener('dragend', () => (dragging = null));
+  node.addEventListener('dragend', () => { dragging = null; unmark(); });
+}
+const unmark = () => document.querySelectorAll('.ins-before,.ins-after').forEach(n => n.classList.remove('ins-before', 'ins-after'));
+/** Mark where a drop would land: before or after `node`, by which half the pointer is over. Returns true for after. */
+function mark(node, e, vertical) {
+  const r = node.getBoundingClientRect();
+  const after = vertical ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2;
+  if (!node.classList.contains(after ? 'ins-after' : 'ins-before')) { unmark(); node.classList.add(after ? 'ins-after' : 'ins-before'); }
+  return after;
 }
 function dropzone(node, onDrop, accepts = () => true) {
   node.addEventListener('dragover', e => { if (dragging && accepts(dragging)) { e.preventDefault(); e.stopPropagation(); node.classList.add('drop-on'); } });
@@ -80,9 +89,11 @@ function dropOnCell(owner, type) {
 // ---------- rendering ----------
 function card(d) {
   const st = d.status === 'confirmed' ? ['ok', 'confirmed'] : d.status === 'suggested' ? ['warn', 'check me'] : d.status === 'excluded' ? ['', 'left out'] : ['bad', 'unsorted'];
-  const c = el('div', { class: `card${selected === d.id ? ' selected' : ''}`, onclick: () => select(d.id), title: 'Click to open; drag to a cell',
+  // In a grid cell a click opens the whole box (the cell handles it); in the tray it opens this document.
+  const open = e => { if (!e.currentTarget.closest('td.cell')) select(d.id); };
+  const c = el('div', { class: `card${selected === d.id ? ' selected' : ''}`, onclick: open, title: 'Click to open; drag to a cell',
     role: 'button', tabindex: '0', 'aria-label': `Document ${d.id}, ${d.pages.length} page${d.pages.length === 1 ? '' : 's'}, ${why(d)}`,
-    onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(d.id); } } },
+    onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.currentTarget.click(); } } },
     el('div', { class: 'top' },
       el('span', {}, el('b', { text: d.id }), ` · ${d.pages.length} page${d.pages.length === 1 ? '' : 's'}`),
       d.status === 'suggested'
@@ -135,14 +146,17 @@ function render() {
       el('tbody', {}, ws.people.map(p => el('tr', {},
         el('th', {}, p.name, el('span', { class: 'role', text: p.role })),
         ws.docTypes.map(t => {
-          const inCell = docs.filter(d => (d.status === 'confirmed' || d.status === 'suggested') && d.owner?.value === p.id && d.type?.value === t.id);
-          const td = el('td', { class: `cell${t.requiredFor?.includes(p.role) ? ' needed' : ''}${inCell.length ? ' has' : ''}`, title: `${p.name} · ${t.name}` }, inCell.map(card));
+          const here = inCell(p.id, t.id);
+          const td = el('td', { class: `cell${t.requiredFor?.includes(p.role) ? ' needed' : ''}${here.length ? ' has' : ''}`,
+            title: here.length ? `${p.name} · ${t.name}: click to open it large and put the pages in order` : `${p.name} · ${t.name}` }, here.map(card));
+          if (here.length) td.addEventListener('click', e => { if (!e.target.closest('button, select, .thumb')) openBox(p.id, t.id); });
           dropzone(td, dropOnCell(p.id, t.id));
           return td;
         })))));
     $('grid').replaceChildren(table);
   }
   renderDrawer();
+  renderBox();
 }
 
 function renderDrawer() {
@@ -208,6 +222,83 @@ function renderDrawer() {
 
 function select(id) { selected = id; render(); }
 
+// ---------- one box, opened large: drag pages and documents into order ----------
+let box = null; // { owner, type }
+function openBox(owner, type) { box = { owner, type }; selected = null; render(); $('boxClose').focus(); }
+function closeBox() { box = null; $('box').hidden = true; }
+function renderBox() {
+  const p = box && person(box.owner), t = box && typeOf(box.type);
+  if (!p || !t) return closeBox();
+  const docs = inCell(box.owner, box.type);
+  const n = docs.reduce((k, d) => k + d.pages.length, 0);
+  $('box').hidden = false;
+  $('boxTitle').textContent = `${p.name} · ${t.name}`;
+  $('boxCount').textContent = `${docs.length} document${docs.length === 1 ? '' : 's'}, ${n} page${n === 1 ? '' : 's'}`;
+  $('boxBody').replaceChildren(...(docs.length ? docs.map((d, k) => boxDoc(d, k, docs))
+    : [el('p', { class: 'empty', text: 'Nothing in this box now. Close it and drag documents onto it.' })]));
+}
+function boxDoc(d, k, docs) {
+  const moveDoc = to => { const ids = docs.map(x => x.id); ids.splice(k, 1); ids.splice(to, 0, d.id); op('reorder', { docs: ids }, true); };
+  const head = el('div', { class: 'bhead', title: 'Drag to move this document up or down' },
+    el('span', { class: 'grip', text: '⠿', 'aria-hidden': 'true' }),
+    el('span', { class: 'bname' }, el('b', { text: d.id }), ` · ${d.pages.length} page${d.pages.length === 1 ? '' : 's'} · ${why(d)}`),
+    d.status === 'suggested' ? el('button', { class: 'primary', text: '✓ Confirm', onclick: () => op('confirm', { docs: [d.id] }) }) : null,
+    el('button', { text: '↑', title: 'Move this document up', 'aria-label': `Move ${d.id} up`, disabled: k === 0, onclick: () => moveDoc(k - 1) }),
+    el('button', { text: '↓', title: 'Move this document down', 'aria-label': `Move ${d.id} down`, disabled: k === docs.length - 1, onclick: () => moveDoc(k + 1) }),
+    el('button', { text: 'Details', title: 'Split, join, leave out, read the text', onclick: () => { closeBox(); select(d.id); } }));
+  draggable(head, { doc: d.id });
+  const sec = el('section', { class: 'bdoc' }, head, el('div', { class: 'bpages' }, d.pages.map((pid, i) => boxPage(d, pid, i))));
+  // A document dropped here goes before or after this one; a page dropped outside the tiles goes last.
+  sec.addEventListener('dragover', e => {
+    if (dragging?.page) { e.preventDefault(); unmark(); sec.classList.add('ins-after'); }
+    else if (dragging?.doc && dragging.doc !== d.id && docs.some(x => x.id === dragging.doc)) { e.preventDefault(); mark(sec, e, true); }
+  });
+  sec.addEventListener('dragleave', e => { if (!sec.contains(e.relatedTarget)) unmark(); });
+  sec.addEventListener('drop', e => {
+    e.preventDefault();
+    const x = dragging; dragging = null;
+    if (x?.page) { unmark(); return dropPage(d, x.page, d.pages.length); }
+    if (!x?.doc || x.doc === d.id) return unmark();
+    const after = sec.classList.contains('ins-after'); unmark();
+    const ids = docs.map(y => y.id).filter(id => id !== x.doc);
+    ids.splice(ids.indexOf(d.id) + (after ? 1 : 0), 0, x.doc);
+    op('reorder', { docs: ids }, true);
+  });
+  return sec;
+}
+/** Put page `pid` at position `at` of document `d` (positions counted with the page still where it was). */
+function dropPage(d, pid, at) {
+  const from = state.ws.documents.find(x => x.pages.includes(pid));
+  if (!from) return;
+  if (from.id !== d.id) return op('move', { pages: [pid], to: d.id, at });
+  const pages = d.pages.filter(x => x !== pid);
+  pages.splice(at > d.pages.indexOf(pid) ? at - 1 : at, 0, pid);
+  if (pages.join() !== d.pages.join()) op('reorder', { doc: d.id, pages }, true);
+}
+function boxPage(d, pid, i) {
+  const p = pageOf(pid);
+  const img = el('img', { alt: `Page ${pid}`, draggable: 'false' });
+  thumb(pid, 80, img);
+  const shift = k => dropPage(d, pid, i + (k > 0 ? 2 : -1));
+  const tile = el('figure', { class: `btile${p.excluded ? ' excluded' : ''}`, title: `${pid} — drag to change the order; click to see it large` },
+    img,
+    el('figcaption', {},
+      el('button', { text: '←', title: 'Earlier', 'aria-label': `Move page ${pid} earlier`, disabled: i === 0, onclick: () => shift(-1) }),
+      el('span', { text: `${i + 1}${p.printedNumber ? ` · p. ${p.printedNumber}` : ''}${p.excluded ? ' · left out' : ''}` }),
+      el('button', { text: '→', title: 'Later', 'aria-label': `Move page ${pid} later`, disabled: i === d.pages.length - 1, onclick: () => shift(1) })));
+  img.addEventListener('click', () => view(d.pages, i));
+  draggable(tile, { page: pid });
+  tile.addEventListener('dragover', e => { if (dragging?.page) { e.preventDefault(); e.stopPropagation(); mark(tile, e, false); } });
+  tile.addEventListener('drop', e => {
+    if (!dragging?.page) return;
+    e.preventDefault(); e.stopPropagation();
+    const after = tile.classList.contains('ins-after'), x = dragging.page; dragging = null; unmark();
+    if (x !== pid) dropPage(d, x, i + (after ? 1 : 0));
+  });
+  return tile;
+}
+$('boxClose').onclick = closeBox;
+
 // ---------- large page viewer ----------
 let viewing = null;
 function view(pages, i) {
@@ -258,7 +349,8 @@ document.addEventListener('keydown', e => {
     else if (e.key === 'ArrowRight') step(1);
     return;
   }
-  if (e.key === 'Escape' && selected) select(null);
+  if (e.key === 'Escape' && box) closeBox();
+  else if (e.key === 'Escape' && selected) select(null);
 });
 $('exportBtn').onclick = () => {
   const toCheck = ordered().filter(d => d.status === 'suggested').length;

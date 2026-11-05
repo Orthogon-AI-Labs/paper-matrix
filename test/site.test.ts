@@ -82,6 +82,58 @@ describe('website', { skip: chromePath() ? false : 'Chrome is not installed (set
     console.log(`# longest main-thread task while reading, sorting and exporting: ${Math.round(longest)} ms`);
   });
 
+  test('a box opens large: drag pages and documents into order, then undo it all', async () => {
+    type Ws = { documents: { id: string; pages: string[]; owner?: { value: string }; type?: { value: string } }[]; order: string[]; people: { id: string; name: string }[]; docTypes: { id: string; name: string }[] };
+    const ws = async () => (await core(`return c.state()`)).ws as Ws;
+    const before = await ws();
+    const ana = before.people.find(p => p.name === 'Ana Ruiz')!.id, bank = before.docTypes.find(t => t.name === 'Bank statements')!.id;
+    const inBox = (w: Ws) => w.order.map(id => w.documents.find(d => d.id === id)!).filter(d => d.owner?.value === ana && d.type?.value === bank);
+    const pagesIn = async () => (await ws()).documents.flatMap(d => d.pages).join();
+    // A drag the way the browser sends one: start on a node, pass over the target at a point, drop there.
+    const drag = (from: string, to: string, fx: number, fy: number) => page.eval(`(() => {
+      const a = document.querySelector(${JSON.stringify(from)}), b = document.querySelector(${JSON.stringify(to)});
+      const r = b.getBoundingClientRect(), dt = new DataTransfer(), at = { clientX: r.left + r.width * ${fx}, clientY: r.top + r.height * ${fy} };
+      const ev = (n, t, o = {}) => n.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt, ...o }));
+      ev(a, 'dragstart'); ev(b, 'dragenter', at); ev(b, 'dragover', at); ev(b, 'drop', at); ev(a, 'dragend');
+    })()`);
+    const tile = (doc: number, n: number) => `#boxBody .bdoc:nth-child(${doc}) .btile:nth-child(${n})`;
+
+    await page.eval(`document.querySelector('td.cell[title^="Ana Ruiz · Bank statements:"]').querySelector('.card .why').click()`);
+    await page.waitFor(`!document.getElementById('box').hidden && document.querySelectorAll('#boxBody .btile').length === 2`);
+    assert.equal(await page.eval(`document.getElementById('boxTitle').textContent`), 'Ana Ruiz · Bank statements');
+    const [doc] = inBox(before);
+    assert.deepEqual(doc!.pages, ['bundle.pdf#3', 'bundle.pdf#4']);
+
+    // Page 2 dropped on the left half of page 1 goes first; the → button puts it back.
+    await drag(tile(1, 2), tile(1, 1), 0.2, 0.5);
+    await page.waitFor(`import('./core/web.js').then(c => c.state()).then(s => s.ws.documents.find(d => d.id === ${JSON.stringify(doc!.id)}).pages.join() === 'bundle.pdf#4,bundle.pdf#3')`);
+    await page.waitFor(`document.querySelector('${tile(1, 1)} img').alt === 'Page bundle.pdf#4'`);
+    await page.click(`${tile(1, 1)} figcaption button:last-child`);
+    await page.waitFor(`document.querySelector('${tile(1, 1)} img').alt === 'Page bundle.pdf#3'`);
+
+    // A second document in the box: drag it above the first by its top bar, then move a page across, to the front.
+    const was = await pagesIn();
+    await op('label', { pages: ['ana-license.pdf'], owner: 'Ana Ruiz', type: 'Bank statements' });
+    await page.waitFor(`document.querySelectorAll('#boxBody .bdoc').length === 2`);
+    const [a, b] = inBox(await ws()).map(d => d.id);
+    await drag('#boxBody .bdoc:nth-child(2) .bhead', '#boxBody .bdoc:nth-child(1)', 0.5, 0.2);
+    await page.waitFor(`document.querySelector('#boxBody .bdoc:nth-child(1) .bname b').textContent === ${JSON.stringify(b)}`);
+    assert.deepEqual(inBox(await ws()).map(d => d.id), [b, a]);
+    const [top, bottom] = inBox(await ws());
+    const moved = bottom!.pages.at(-1)!;
+    await drag(tile(2, bottom!.pages.length), tile(1, 1), 0.2, 0.5);
+    await page.waitFor(`document.querySelector('${tile(1, 1)} img').alt === ${JSON.stringify(`Page ${moved}`)}`);
+    assert.deepEqual(inBox(await ws()).map(d => d.pages), [[moved, ...top!.pages], bottom!.pages.slice(0, -1)].filter(p => p.length));
+    assert.equal((await pagesIn()).split(',').sort().join(), was.split(',').sort().join(), 'no page lost or copied');
+
+    // Every step undoes, and Esc closes the box.
+    for (let i = 0; i < 5; i++) await op('undo', {});
+    const back = await ws();
+    assert.deepEqual([back.documents, back.order], [before.documents, before.order]);
+    await page.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    assert.equal(await page.eval(`document.getElementById('box').hidden`), true);
+  });
+
   test('Save progress and Open saved work carry the work over, with the same PDFs', async () => {
     const r = await core(`const b = await c.savedWork(); c.useMemory();
       return c.openSaved(new File([b], '.papermatrix.json'));`);

@@ -27,7 +27,7 @@
 <div class="layout" id="layout">
   <section>
     <h2>Unsorted</h2>
-    <p class="hint">Drag a document or a single page onto a cell. Drop it back here to unsort it. Click a page to see it large; click elsewhere on a document to open it.</p>
+    <p class="hint">Drag a document or a single page onto a cell. Drop it back here to unsort it. Click a page to see it large; click elsewhere on a document to open it. Click a filled box to open it large and put its pages in order.</p>
     <div class="tray" id="tray"></div>
     <details id="leftOutBox"><summary>Left out</summary><div class="tray" id="leftOut"></div></details>
     <details><summary>Checks</summary><ul class="issues" id="issues"></ul></details>
@@ -55,6 +55,14 @@
     <textarea id="typesIn" rows="8" placeholder="Photo ID&#10;Pay stub&#10;Bank statement"></textarea></label>
   <div class="dbtns"><button id="setupCancel">Cancel</button><button class="primary" id="setupGo">Save</button></div>
 </dialog>
+<div id="box" hidden role="dialog" aria-modal="true" aria-labelledby="boxTitle">
+  <div class="boxbar">
+    <b id="boxTitle"></b><span id="boxCount"></span>
+    <span class="boxhint">Drag pages, or documents by their top bar, to change the order. Export follows this order.</span>
+    <button id="boxClose" title="Close (Esc)">✕ Close</button>
+  </div>
+  <div id="boxBody"></div>
+</div>
 <div id="viewer" hidden>
   <div class="vbar">
     <b id="vTitle"></b>
