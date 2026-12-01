@@ -1,7 +1,9 @@
 // Scan-like fixture pages: text drawn into a JPEG with the faults of real scans and phone photos, then put in a PDF
 // with no text layer. Shared by the tests and the agent-test generator. Made-up content only.
 import { writeFile } from 'node:fs/promises';
-import { createCanvas, type SKRSContext2D } from '@napi-rs/canvas';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { createCanvas, GlobalFonts, type SKRSContext2D } from '@napi-rs/canvas';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 /** How a page reached the PDF. "text" is born digital (a text layer); the rest are images only. */
@@ -12,7 +14,7 @@ export interface ScanPage {
   lines: string[];
   footer?: string;
   capture?: Capture;
-  /** Varies noise, angles and fonts; the same seed gives the same image. */
+  /** Varies noise and angles; the same seed gives the same page. */
   seed?: number;
 }
 
@@ -26,7 +28,12 @@ function rand(seed: number) {
   };
 }
 
-const FONTS = ['Helvetica', 'Times New Roman', 'Courier New', 'Arial'];
+// One font file, loaded by path, so a fixture has the same letters on every computer. A font asked for by name is
+// whatever the system has ("Helvetica" is Liberation Sans on most Linux installs), and OCR reads those differently.
+// Liberation Sans comes with pdfjs-dist, so nothing is added to the repo or the install.
+const FONT = 'PaperMatrix Fixture Sans';
+const FONT_FILE = join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'standard_fonts', 'LiberationSans-Regular.ttf');
+if (!GlobalFonts.registerFromPath(FONT_FILE, FONT)) throw new Error(`Cannot load the fixture font ${FONT_FILE}`);
 
 function draw(x: SKRSContext2D, p: ScanPage, s: number, font: string, ink: string) {
   x.fillStyle = ink;
@@ -63,7 +70,8 @@ export function scanImage(p: ScanPage): { jpg: Buffer; sideways: boolean } {
   x.rotate((angle * Math.PI) / 180);
   x.translate(-W / 2, -H / 2);
   if (cap === 'blur') x.filter = `blur(${between(1.2, 2.2) * s / 2.8}px)`;
-  draw(x, p, s, FONTS[Math.floor(r() * FONTS.length)]!, cap === 'phone' ? '#2a2a33' : '#1a1a1a');
+  r(); // Once chose among system fonts; still drawn, so each seed keeps its noise and angle.
+  draw(x, p, s, FONT, cap === 'phone' ? '#2a2a33' : '#1a1a1a');
   x.restore();
   const amp = cap === 'phone' ? between(18, 28) : cap === 'noisy' ? between(15, 25) : 6;
   const specks = cap === 'noisy' ? 0.004 : cap === 'phone' ? 0.001 : 0.0002;

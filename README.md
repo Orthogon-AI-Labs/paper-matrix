@@ -4,7 +4,7 @@ Sort the pages of a pile of PDFs into a grid of **who** (people) × **what** (do
 
 ## Use it in your browser
 
-Open the PaperMatrix website (address to come; see [Run the website yourself](#run-the-website-yourself)), then drop in PDFs or choose a folder. Say who the paperwork is for and which documents you expect, drag each page to the right cell (or press **Suggest labels**), confirm, and download the ordered PDFs. **Try a sample** shows a made-up rental application.
+There is no hosted copy yet: [run the website yourself](#run-the-website-yourself) (two commands), then drop in PDFs or choose a folder. Say who the paperwork is for and which documents you expect, drag each page to the right cell (or press **Suggest labels**), confirm, and download the ordered PDFs. **Try a sample** shows a made-up rental application.
 
 - **Nothing leaves your computer.** PDFs are read in the browser; scanned pages are read by Tesseract, running in the page. The site has no server to upload to, loads only its own files (no CDN), and its security policy blocks connections to any other address. An automated test loads the site in Chrome, sorts a sample and checks that zero requests went anywhere else.
 - **Saving your work.** In Chrome and Edge, choose a folder: your work (`.papermatrix.json`) and exports are saved there as you go, and the CLI and agents see the same work. In Safari and Firefox, work stays in the tab: **Save progress** downloads it and **Open saved work** carries on later. The page always says which one you are in.
@@ -12,7 +12,7 @@ Open the PaperMatrix website (address to come; see [Run the website yourself](#r
 
 ## With Claude Desktop: one click
 
-Install `papermatrix-<platform>.mcpb` (from the releases page; build it with `pnpm build:mcpb`) by opening it with Claude Desktop, and pick your folder of PDFs. Then ask Claude to sort it. Say *open the review page* when you want to check its work yourself: Claude opens the same grid in your browser (the `open_review` tool), and your corrections count as confirmed. Claude can touch only the folder you picked, and gets page text, not page pictures.
+Build `papermatrix-<platform>.mcpb` with `pnpm build:mcpb` (there is no download yet), install it by opening it with Claude Desktop, and pick your folder of PDFs. Then ask Claude to sort it. Say *open the review page* when you want to check its work yourself: Claude opens the same grid in your browser (the `open_review` tool), and your corrections count as confirmed. Claude can touch only the folder you picked, and gets page text, not page pictures.
 
 The MCP server works with any agent, including open-source models running on your own machine: see [For developers](#for-developers).
 
@@ -44,7 +44,7 @@ pnpm site        # builds site-dist/ (static files only) and serves it on http:/
 
 ### Quick start
 
-Needs Node 24+. Not on npm yet; from this repo run `pnpm install && pnpm build`, then use `node dist/cli.js` where it says `papermatrix`.
+Needs Node 24+. PaperMatrix is not on npm, so `npx papermatrix` would not run this code. From this repo run `pnpm install && pnpm build`, then use `node dist/cli.js` where it says `papermatrix`.
 
 ```bash
 cd ~/applications/unit-4b          # a folder of PDFs
@@ -92,7 +92,7 @@ The page is served from this computer only and loads nothing from the internet. 
 **Claude Code**
 
 ```bash
-claude mcp add papermatrix -- npx -y papermatrix mcp --root ~/Documents/applications
+claude mcp add papermatrix -- node /path/to/papermatrix/dist/cli.js mcp --root ~/Documents/applications
 # add --images after mcp to let the agent see page pictures
 ```
 
@@ -102,14 +102,14 @@ claude mcp add papermatrix -- npx -y papermatrix mcp --root ~/Documents/applicat
 {
   "mcpServers": {
     "papermatrix": {
-      "command": "npx",
-      "args": ["-y", "papermatrix", "mcp", "--root", "/Users/you/Documents/applications"]
+      "command": "node",
+      "args": ["/path/to/papermatrix/dist/cli.js", "mcp", "--root", "/Users/you/Documents/applications"]
     }
   }
 }
 ```
 
-Until it is on npm, use `"command": "node"` with `"args": ["/path/to/papermatrix/dist/cli.js", "mcp", "--root", "..."]` after `pnpm build`.
+`/path/to/papermatrix` is where you cloned this repo; run `pnpm install && pnpm build` there first.
 
 **Privacy:** the server makes no network calls and never moves your files; OCR and rendering run locally. But page text your agent reads (`text`) is sent to the agent's model provider, and so are page images if you started the server with `--images`.
 
@@ -158,6 +158,8 @@ Last run (2026-11-02, hard set). Held-out: 10 cases (434 pages), 2 runs per case
 
 What we saw: no model put a page in the wrong cell. Smaller models left more pages unsorted (Haiku 4–6% on held-out, at about a tenth of Sonnet's cost), mostly unnamed continuation pages such as a statement's page 2 scanned before page 1. Whatever agent you use, look at the unsorted pages after a run (`list`) and sort those yourself. Turning page images on helped Sonnet (97.2% to 99.5% right) but not Haiku.
 
-The free local rules alone (`suggest_labels` with OCR) placed 19% right and 12% wrong on held-out. OCR bench (`pnpm bench:ocr`, 30 pages, varied footers): 0.8% character error rate, 29 of 30 names read exactly, page numbers 29 right / 0 wrong / 1 not found, about 1.9 s per page. On the agent test's 180 held-out scanned pages, printed page numbers are 156 right / 2 wrong / 22 not found (before the margin re-read: 147 / 11 / 22). Numbers the reads disagree on are left blank rather than guessed.
+The free local rules alone (`suggest_labels` with OCR) placed 19% right and 12% wrong on held-out. On the agent test's 180 held-out scanned pages, printed page numbers are 156 right / 2 wrong / 22 not found (before the margin re-read: 147 / 11 / 22). Numbers the reads disagree on are left blank rather than guessed.
+
+Everything above was measured with scan fixtures drawn in the computer's own Helvetica, Times New Roman, Courier New and Arial. Fixtures are now drawn in one font file (Liberation Sans, which comes with pdf.js), so they are the same on every computer; the figures above have not been rerun on them. OCR bench on the new fixtures (`pnpm bench:ocr`, 30 pages, varied footers; Linux x64, Node 24): 1.2% character error rate, 30 of 30 names read exactly, page numbers 25 right / 1 wrong / 4 not found, about 1.6 s per page. On the old fixtures it was 0.8%, 29 of 30, and 29 / 0 / 1.
 
 MIT licence.

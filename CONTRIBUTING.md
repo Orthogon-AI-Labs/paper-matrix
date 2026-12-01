@@ -20,4 +20,4 @@ Keywords should be words printed on the document itself (form names, titles), no
 
 ## Code
 
-`pnpm install`, then `pnpm test`, which runs offline with the network blocked. Keep changes small, add a test, and keep PaperMatrix free of network calls.
+`pnpm install`, then `pnpm test`, which runs offline with the network blocked. Every pull request runs the same tests on Linux and macOS. Keep changes small, add a test, and keep PaperMatrix free of network calls.
