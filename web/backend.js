@@ -129,7 +129,7 @@ function startScreen() {
     el('ul', { class: 'privacy hint' },
       el('li', { text: 'Files are read in this browser. This site has no server to upload them to, and its security policy blocks connections to anywhere but itself.' }),
       el('li', { text: 'Scanned pages are read on this computer by Tesseract, running in this page.' }),
-      el('li', {}, 'PaperMatrix is open source (MIT). ', el('code', { text: 'npx papermatrix ui' }), ' runs the same page from a folder on your computer.'))));
+      el('li', {}, 'PaperMatrix is open source (MIT). ', el('code', { text: 'papermatrix ui' }), ' runs the same page from a folder on your computer.'))));
   $('start').hidden = false;
   document.body.classList.add('starting');
 }
